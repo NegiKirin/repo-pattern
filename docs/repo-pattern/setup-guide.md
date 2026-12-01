@@ -93,6 +93,10 @@ Setup installs a local, bypassable `commit-msg` hook when the target is a Git wo
 - `on` preserves trailers.
 - `custom` preserves trailers and keeps the configured custom attribution behavior.
 
+Fresh installations use three files in the effective directory reported by `git rev-parse --git-path hooks`: an executable POSIX shell launcher `commit-msg`, its Node.js ESM payload `commit-msg.repo-pattern.mjs`, and the preserved original-hook backup `commit-msg.repo-pattern-original`. The launcher uses Node.js 20 or newer from `PATH`, independently of the project's package module type. Rerunning setup validates the complete managed set without rewriting an intact installation.
+
+Rerunning setup automatically upgrades intact released repo-pattern v1 hooks to v2 without a legacy warning. Setup verifies the complete v1 script and its original-hook fingerprint, preserves `commit-msg.repo-pattern-original` bytes and permissions, publishes the ESM payload, then replaces the launcher last. Failures before launcher replacement leave the v1 hook and backup unchanged. Modified, incomplete, or unverifiable v1 installations still produce a conflict warning and are not overwritten. This is not a multi-file atomic transaction or protection against arbitrary concurrent external edits.
+
 An existing executable `commit-msg` hook runs once before cleanup. Its arguments, environment, working directory, output, and rejection status are preserved. Unknown, modified, non-regular, symlinked, or unavailable effective hook paths are refused rather than overwritten; setup reports a warning with recovery guidance. Linked worktrees use the committing worktree's settings while sharing the effective hook when Git does so.
 
 The hook is local-only. Git does not enforce it on a server, and `git commit --no-verify` bypasses it. To recover a refused installation, inspect the effective path from `git rev-parse --git-path hooks`, restore or remove the conflicting hook through its owner, then rerun setup. Do not delete an unknown backup or wrapper as part of recovery.

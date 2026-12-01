@@ -55,10 +55,12 @@ jobs:
       - name: Pack and smoke-test installed package
         shell: bash
         run: |
+          # protects=packed ESM-target hook execution; fails_when=payload is absent or a real commit fails to clean; no_claim=legacy migration or other platforms
           set -euo pipefail
           root=$(mktemp -d)
           trap 'rm -rf "$root"' EXIT
           mkdir "$root/pack" "$root/install" "$root/target"
+          printf '{"type":"module"}\n' > "$root/target/package.json"
           git -C "$root/target" init -q
           git -C "$root/target" config user.email test@example.com
           git -C "$root/target" config user.name 'Repo Pattern Test'
@@ -74,6 +76,8 @@ jobs:
           test -f "$root/target/.mcp.json"
           test -f "$root/target/.repo-pattern/.repo-pattern.lock.json"
           test -x "$root/target/.git/hooks/commit-msg"
+          test -f "$root/target/.git/hooks/commit-msg.repo-pattern.mjs"
+          test -f "$root/install/node_modules/@negikirin/repo-pattern/.claude.example/hooks/clean-commit-attribution.mjs"
           printf 'tracked\n' > "$root/target/tracked"
           git -C "$root/target" add tracked
           git -C "$root/target" commit -qm $'Subject\nCo-Authored-By: Claude <noreply@anthropic.com>'

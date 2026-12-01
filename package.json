@@ -59,7 +59,7 @@
     ".claude.example/settings.local.example.json",
     ".claude.example/hooks/remove-generated-attribution.mjs",
     ".claude.example/hooks/sanitize-agent-input.mjs",
-    ".claude.example/hooks/clean-commit-attribution.cjs",
+    ".claude.example/hooks/clean-commit-attribution.mjs",
     "docs/repo-pattern/setup-guide.md",
     "mcp/servers/",
     ".repo-pattern.example.json",
