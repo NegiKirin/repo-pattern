@@ -3,6 +3,8 @@
   "runner": "npm test -- {files}",
   "dependencies": {
     ".gitignore": [],
+    ".claude.example/hooks/clean-commit-attribution.cjs": ["test/setup/commit-msg-hook.test.mjs", "test/setup/commit-msg-hook-installer.test.mjs", "test/setup/commit-msg-hook-composition.test.mjs"],
+    ".claude.example/hooks/clean-commit-attribution.mjs": ["test/setup/commit-msg-hook.test.mjs", "test/setup/commit-msg-hook-installer.test.mjs", "test/setup/commit-msg-hook-composition.test.mjs"],
     "scripts/lib/**": ["test/shared/shared-contract.test.mjs", "test/shared/filesystem.test.mjs"],
     "docs/phase-0-issue-97-inventory.json": ["test/setup/setup-contract.test.mjs", "test/setup/setup-characterization.test.mjs"],
     "package-lock.json": ["test/setup/setup-contract.test.mjs", "test/setup/setup-characterization.test.mjs"],

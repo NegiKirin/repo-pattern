@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -49,6 +50,40 @@ test("full setup installs the Agent sanitizer for every pipeline and dry-run sta
     await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "hooks", "sanitize-agent-input.mjs")));
   } finally {
     await fs.rm(dryRunTarget, { recursive: true, force: true });
+  }
+});
+
+test("setup upgrades verified v1 without attribution warnings and preserves unsafe conflicts", async () => {
+  // protects=setup warning contract for verified and altered v1; fails_when=valid upgrade warns or unsafe hook is replaced silently; no_claim=interactive terminal rendering
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-upgrade-home-"));
+  try {
+    for (const modified of [false, true]) {
+      const target = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-upgrade-setup-"));
+      try {
+        assert.equal(spawnSync("git", ["init", "-q"], { cwd: target }).status, 0);
+        const hooks = path.join(target, ".git", "hooks");
+        const template = await fs.readFile(new URL("../fixtures/commit-msg-v1.txt", import.meta.url), "utf8");
+        const wrapper = template.replaceAll("__REPO_PATTERN_ORIGINAL_SHA256__", createHash("sha256").update("").digest("hex")) + (modified ? "\n// modified\n" : "");
+        await fs.writeFile(path.join(hooks, "commit-msg"), wrapper, { mode: 0o755 });
+        await fs.writeFile(path.join(hooks, "commit-msg.repo-pattern-original"), "\n# repo-pattern: original commit-msg v1\n", { mode: 0o755 });
+        const script = `import { provisionProject } from ${JSON.stringify(new URL("../../src/setup/provision.mjs", import.meta.url).href)};
+          await provisionProject({ sourceRoot: process.argv[1], target: process.argv[2], setupPipeline: "none", mcpServers: [], interactiveSetup: true, progressAdapter: { create: () => ({ start() {}, update() {}, complete(value) { console.log(JSON.stringify(value)); }, fail() {}, flush() {} }) } });`;
+        const result = spawnSync(process.execPath, ["--input-type=module", "-e", script, repoRoot, target], { cwd: repoRoot, encoding: "utf8", env: { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: path.join(home, ".claude"), GIT_CONFIG_GLOBAL: path.join(home, ".gitconfig") } });
+        assert.equal(result.status, 0, result.stderr);
+        const output = result.stdout + result.stderr;
+        if (modified) {
+          assert.match(output, /Commit-msg attribution protection skipped/);
+          assert.equal(await fs.readFile(path.join(hooks, "commit-msg"), "utf8"), wrapper);
+        } else {
+          assert.doesNotMatch(output, /Commit-msg attribution protection/);
+          assert.match(await fs.readFile(path.join(hooks, "commit-msg"), "utf8"), /managed commit-msg v2/);
+        }
+      } finally {
+        await fs.rm(target, { recursive: true, force: true });
+      }
+    }
+  } finally {
+    await fs.rm(home, { recursive: true, force: true });
   }
 });
 

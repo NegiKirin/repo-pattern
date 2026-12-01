@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { cleanMessageFile, readManagedMode, removeClaudeCoAuthorLines } from "../../.claude.example/hooks/clean-commit-attribution.cjs";
+import { cleanMessageFile, readManagedMode, removeClaudeCoAuthorLines } from "../../.claude.example/hooks/clean-commit-attribution.mjs";
 
 const contract = "protects=raw-byte commit-message cleaning; fails_when=recognized or nonmatching lines are handled incorrectly; no_claim=Git installation or server-side enforcement";
 
@@ -66,4 +66,25 @@ test("rejects malformed mode and message paths", async () => {
   const target = path.join(directory, "target");
   await fs.mkdir(target);
   await assert.rejects(() => cleanMessageFile(target, "off"), /regular, non-symlink/);
+});
+
+test("cleans v2 payload bytes and preserves idempotence", async () => {
+  // protects=v2 launcher payload cleaning contract; fails_when=bytes change on repeat or marker payload is incomplete; no_claim=installer transaction
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hook-"));
+  const file = path.join(directory, "message");
+  const input = Buffer.from("Subject\r\nCo-Authored-By: Claude <noreply@anthropic.com>\r\nTail");
+  await fs.writeFile(file, input);
+  await cleanMessageFile(file, "off");
+  const once = await fs.readFile(file);
+  await cleanMessageFile(file, "off");
+  assert.deepEqual(await fs.readFile(file), once, contract);
+  assert.deepEqual(once, Buffer.from("Subject\r\nTail"), contract);
+});
+
+test("does not act on missing or invalid payload paths", async () => {
+  // protects=payload argument boundary; fails_when=missing argv or nonregular message creates artifacts; no_claim=Git launcher exit status
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hook-"));
+  await assert.rejects(() => cleanMessageFile(path.join(directory, "missing"), "off"), { code: "ENOENT" }, contract);
+  await fs.mkdir(path.join(directory, "directory"));
+  await assert.rejects(() => cleanMessageFile(path.join(directory, "directory"), "off"), /regular, non-symlink/);
 });

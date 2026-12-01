@@ -4,7 +4,7 @@ import process from "node:process";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 
-export const COMMIT_MSG_MARKER = "// # repo-pattern: managed commit-msg v1";
+export const COMMIT_MSG_MARKER = "# repo-pattern: managed commit-msg v2";
 export const ORIGINAL_HOOK_MARKER = "# repo-pattern: original commit-msg v1";
 
 function git(target, args) {
@@ -60,19 +60,28 @@ function expectedWrapperBytes(template, original) {
   return Buffer.from(source.replaceAll(ORIGINAL_HASH_PLACEHOLDER, fingerprint(original)));
 }
 
-async function writeExclusive(file, bytes, mode) {
-  const handle = await fs.open(file, "wx", mode);
+async function writeExclusive(file, bytes, mode, fsOps = fs) {
+  const handle = await fsOps.open(file, "wx", mode);
   try {
-    await handle.writeFile(bytes);
-    await handle.chmod(mode);
-  } finally {
-    await handle.close();
+    try {
+      await handle.writeFile(bytes);
+      await handle.chmod(mode);
+    } finally {
+      await handle.close();
+    }
+  } catch (error) {
+    try {
+      await fsOps.rm(file, { force: true });
+    } catch (cleanupError) {
+      throw new Error(`${error.message}; cannot remove partial file ${file}: ${cleanupError.message}`);
+    }
+    throw error;
   }
 }
 
-async function stage(file, bytes, mode) {
+async function stage(file, bytes, mode, fsOps = fs) {
   const temporary = path.join(path.dirname(file), `.${path.basename(file)}.repo-pattern-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`);
-  await writeExclusive(temporary, bytes, mode);
+  await writeExclusive(temporary, bytes, mode, fsOps);
   return temporary;
 }
 
@@ -102,66 +111,71 @@ export async function installCommitMsgHook({ target, sourceRoot, dryRun = false,
   const resolved = await resolveHooks({ target });
   if (resolved.status !== "ready") return resolved;
   const hooksDir = resolved.hooksDir;
-  await rejectSymlink(hooksDir, "effective hooks directory");
+  const directory = await rejectSymlink(hooksDir, "effective hooks directory");
+  if (directory && !directory.isDirectory()) return { status: "conflict", reason: "effective hooks directory is not a directory" };
   const wrapper = path.join(hooksDir, "commit-msg");
   const backup = path.join(hooksDir, "commit-msg.repo-pattern-original");
-  const existing = await rejectSymlink(wrapper, "commit-msg hook");
-  const existingBackup = await rejectSymlink(backup, "managed commit-msg backup");
-  const wrapperTemplate = await fsOps.readFile(path.join(sourceRoot, ".claude.example", "hooks", "clean-commit-attribution.cjs"));
-
-  if (existing && !existing.isFile()) return { status: "conflict", reason: "commit-msg hook is not a regular file" };
-  if (existingBackup && !existingBackup.isFile()) return { status: "conflict", reason: "managed commit-msg backup is not a regular file" };
-  const currentWrapper = existing ? await fs.readFile(wrapper) : null;
-  const currentBackup = existingBackup ? await fs.readFile(backup) : null;
+  const payload = path.join(hooksDir, "commit-msg.repo-pattern.mjs");
+  const files = [wrapper, backup, payload];
+  const details = await Promise.all(files.map((file) => rejectSymlink(file, path.basename(file))));
+  if (details.some((item) => item && !item.isFile())) return { status: "conflict", reason: "managed commit-msg paths must be regular files" };
+  const [existing] = details;
+  const [currentWrapper, currentBackup, currentPayload] = await Promise.all(files.map((file, index) => details[index] ? fsOps.readFile(file) : null));
+  const legacy = currentWrapper?.includes(Buffer.from("# repo-pattern: managed commit-msg v1"));
   const original = currentBackup && managedBackup(currentBackup);
-  const expectedBackup = original && Buffer.concat([original, Buffer.from(`\n${ORIGINAL_HOOK_MARKER}\n`) ]);
-  const expectedWrapper = original && expectedWrapperBytes(wrapperTemplate, original);
-
-  if (existingBackup && currentWrapper?.includes(Buffer.from(COMMIT_MSG_MARKER)) && original) {
-    if (!currentBackup.equals(expectedBackup) || !currentWrapper.equals(expectedWrapper)) {
-      return { status: "conflict", reason: "managed commit-msg wrapper or backup was modified after installation" };
+  if (legacy) {
+    // ponytail: only the released v1 template is owned; add hashes for other verified releases if needed.
+    const header = `// # repo-pattern: original commit-msg sha256: ${original ? fingerprint(original) : ""}\n`;
+    const normalized = Buffer.from(currentWrapper.toString().replace(header, `// # repo-pattern: original commit-msg sha256: ${ORIGINAL_HASH_PLACEHOLDER}\n`));
+    if (!original || currentPayload || (existing.mode & 0o111) === 0 || !currentWrapper.includes(Buffer.from(header)) || !Buffer.from(currentWrapper.toString()).equals(currentWrapper) || fingerprint(normalized) !== "6623faca9d5f1175456cd5cf9a6dcfa5cbd73ac5a0737e1c7b2283bbf7046840") {
+      return { status: "conflict", reason: "legacy v1 commit-msg ownership could not be verified or its payload path is occupied" };
     }
-    return { status: "managed", hooksDir, wrapper, backup };
   }
-  if (existing && !currentWrapper.includes(Buffer.from(COMMIT_MSG_MARKER))) {
-    if (!existing.isFile()) return { status: "conflict", reason: "commit-msg hook is not a regular file" };
-    if ((existing.mode & 0o111) === 0) return { status: "conflict", reason: "existing commit-msg hook is not executable" };
-    if (existingBackup) return { status: "conflict", reason: "unknown commit-msg backup exists" };
+  const payloadTemplate = await fsOps.readFile(path.join(sourceRoot, ".claude.example", "hooks", "clean-commit-attribution.mjs"));
+  const wrapperTemplate = Buffer.from(`#!/bin/sh\n${COMMIT_MSG_MARKER}\n# repo-pattern: original commit-msg sha256: ${ORIGINAL_HASH_PLACEHOLDER}\nexec node "$(dirname "$0")/commit-msg.repo-pattern.mjs" "$@"\n`);
+  if (currentWrapper?.includes(Buffer.from(COMMIT_MSG_MARKER))) {
+    if (!original || !currentPayload) return { status: "conflict", reason: "managed commit-msg installation is missing its backup or payload" };
+    if ((existing.mode & 0o111) === 0 || !currentWrapper.equals(expectedWrapperBytes(wrapperTemplate, original)) || !currentPayload.equals(expectedWrapperBytes(payloadTemplate, original))) {
+      return { status: "conflict", reason: "managed commit-msg wrapper, payload or backup was modified after installation" };
+    }
+    return { status: "managed", hooksDir, wrapper, backup, payload };
   }
-  if (existing && currentWrapper.includes(Buffer.from(COMMIT_MSG_MARKER)) && !existingBackup) {
-    return { status: "conflict", reason: "managed commit-msg wrapper is missing its backup" };
-  }
-  if (existingBackup && !original) return { status: "conflict", reason: "unknown or malformed managed commit-msg backup exists" };
+  if (!legacy && (currentBackup || currentPayload)) return { status: "conflict", reason: "unknown or partial commit-msg backup or payload exists" };
+  if (existing && (existing.mode & 0o111) === 0) return { status: "conflict", reason: "existing commit-msg hook is not executable" };
   if (dryRun) return { status: "dry-run", hooksDir, wouldInstall: true };
 
-  const originalForInstall = existing ? currentWrapper : Buffer.alloc(0);
-  const wrapperBytes = expectedWrapperBytes(wrapperTemplate, originalForInstall);
-  await fs.mkdir(hooksDir, { recursive: true });
-  if (!existing) {
-    const wrapperTemp = await stage(wrapper, wrapperBytes, 0o755);
-    const backupTemp = await stage(backup, Buffer.from(`\n${ORIGINAL_HOOK_MARKER}\n`), 0o755);
-    try {
-      await fsOps.rename(backupTemp, backup);
-      await fsOps.rename(wrapperTemp, wrapper);
-    } catch (error) {
-      await fsOps.rm(backupTemp, { force: true });
-      await fsOps.rm(wrapperTemp, { force: true });
-      throw new Error(`Cannot install commit-msg hook without risking existing files: ${error.message}`);
-    }
-    return { status: "installed", hooksDir, wrapper, backup };
-  }
-  if (currentWrapper.includes(Buffer.from(COMMIT_MSG_MARKER))) return { status: "managed", hooksDir, wrapper, backup };
-
-  const backupBytes = Buffer.concat([currentWrapper.length ? currentWrapper : Buffer.alloc(0), Buffer.from(`\n${ORIGINAL_HOOK_MARKER}\n`) ]);
-  const backupTemp = await stage(backup, backupBytes, existing.mode & 0o7777);
-  const wrapperTemp = await stage(wrapper, wrapperBytes, 0o755);
+  const originalForInstall = legacy ? original : currentWrapper ?? Buffer.alloc(0);
+  const entries = [
+    { file: payload, bytes: expectedWrapperBytes(payloadTemplate, originalForInstall), mode: 0o644 },
+    ...(!legacy ? [{ file: backup, bytes: Buffer.concat([originalForInstall, Buffer.from(`\n${ORIGINAL_HOOK_MARKER}\n`)]), mode: existing ? existing.mode & 0o7777 : 0o755 }] : []),
+    { file: wrapper, bytes: expectedWrapperBytes(wrapperTemplate, originalForInstall), mode: 0o755 }
+  ];
+  const temporary = [];
+  const owned = [];
+  let createdDirectory;
   try {
-    await fsOps.rename(backupTemp, backup);
-    await fsOps.rename(wrapperTemp, wrapper);
+    createdDirectory = await fsOps.mkdir(hooksDir, { recursive: true });
+    for (const entry of entries) temporary.push(await stage(entry.file, entry.bytes, entry.mode, fsOps));
+    for (const [index, entry] of entries.entries()) {
+      if (entry.file !== wrapper || !existing) {
+        const handle = await fsOps.open(entry.file, "wx", entry.mode);
+        owned.push(entry.file);
+        await handle.close();
+      }
+      await fsOps.rename(temporary[index], entry.file);
+    }
   } catch (error) {
-    await fsOps.rm(backupTemp, { force: true });
-    await fsOps.rm(wrapperTemp, { force: true });
-    throw new Error(`Cannot install commit-msg hook without risking existing files: ${error.message}`);
+    const cleanupErrors = [];
+    for (const file of [...temporary, ...owned]) {
+      try { await fsOps.rm(file, { force: true }); } catch (cleanupError) { cleanupErrors.push(cleanupError.message); }
+    }
+    if (createdDirectory) {
+      for (let dir = hooksDir; ; dir = path.dirname(dir)) {
+        try { await fsOps.rmdir(dir); } catch (cleanupError) { cleanupErrors.push(cleanupError.message); break; }
+        if (dir === createdDirectory) break;
+      }
+    }
+    throw new Error(`Cannot install commit-msg hook without risking existing files: ${error.message}${cleanupErrors.length ? `; rollback failed: ${cleanupErrors.join("; ")}` : ""}`);
   }
-  return { status: "installed", hooksDir, wrapper, backup, originalMode: existing.mode & 0o7777 };
+  return { status: "installed", hooksDir, wrapper, backup, payload, ...(existing ? { originalMode: existing.mode & 0o7777 } : {}) };
 }
