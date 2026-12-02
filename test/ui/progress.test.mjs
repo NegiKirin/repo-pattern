@@ -7,6 +7,74 @@ test("progress presentation preserves durable and setup progress contracts", asy
   await runProgressChecks();
 });
 
+test("setup operation failure preserves progress and prevents successful completion", () => {
+  // protects=operation failure propagation and terminal state; fails_when=late updates or completion erase failure; no_claim=interactive rendering.
+  const lines = [];
+  const progress = createSetupProgress([{ id: "copy", label: "Copy", weight: 1 }], { write: (line) => lines.push(line) });
+  const operation = progress.beginOperation({ id: "copy", label: "Copy", totalUnits: 4 });
+  const initial = operation.state;
+  operation.update({ completedUnits: 2 });
+  assert.equal(initial.percent, 0);
+  assert.equal(operation.percent, 50);
+  operation.fail({ detail: "copy failed" });
+  const failed = operation.state;
+  const failedSetup = { ...progress.operations.get("setup") };
+  const failedLines = [...lines];
+
+  operation.update({ completedUnits: 4, detail: "stale" });
+  operation.complete({ detail: "completed" });
+  progress.complete();
+
+  assert.equal(failed.failed, true);
+  assert.equal(failed.completed, false);
+  assert.equal(failed.detail, "copy failed");
+  assert.equal(operation.percent, 50);
+  assert.deepEqual(operation.state, failed);
+  assert.equal(failedSetup.failed, true);
+  assert.equal(failedSetup.completed, false);
+  assert.equal(failedSetup.detail, "copy failed");
+  assert.deepEqual(progress.operations.get("setup"), failedSetup);
+  assert.deepEqual(lines, failedLines);
+});
+
+test("interactive operation failure stops its group and setup without reporting success", () => {
+  // protects=interactive failure propagation and state snapshots; fails_when=operation failure leaves groups running or completion replaces failure; no_claim=physical TTY or ANSI bytes.
+  const views = [];
+  const progress = createSetupProgress([{ id: "ecc-sync", label: "Copy ECC", weight: 1 }], {
+    interactive: true,
+    ansi: true,
+    renderProgress: (view) => views.push(view)
+  });
+  const operation = progress.beginOperation({ id: "ecc-sync", label: "Copy ECC", totalUnits: 4 });
+  assert.equal(operation.percent, 0);
+  const initial = operation.state;
+  operation.update({ completedUnits: 2 });
+  assert.equal(initial.completedUnits, undefined);
+  assert.equal(operation.percent, 50);
+  assert.equal(operation.state.completedUnits, 2);
+  const rendersBeforeFailure = views.length;
+  operation.fail();
+  assert.ok(views.length > rendersBeforeFailure, "failure must render updated groups");
+  const failedGroups = views.at(-1).props.groups.map((group) => ({ ...group }));
+  const failed = operation.state;
+  const renderedCount = views.length;
+  operation.fail();
+  operation.complete();
+  progress.complete();
+
+  assert.equal(failed.failed, true);
+  assert.equal(failed.completed, false);
+  assert.equal(operation.percent, 50);
+  assert.deepEqual(operation.state, failed);
+  assert.equal(views.length, renderedCount);
+  for (const id of ["components", "setup"]) {
+    const group = failedGroups.find((entry) => entry.id === id);
+    assert.equal(group.failed, true);
+    assert.equal(group.stopped, true);
+    assert.equal(group.detail, id === "components" ? "Copy ECC failed" : "failed");
+  }
+});
+
 export async function runProgressChecks() {
   const durable = [];
   const reporter = createProgressReporter({ write: (line) => durable.push(line) });

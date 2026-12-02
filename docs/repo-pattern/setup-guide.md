@@ -42,6 +42,17 @@ Available setup pipelines:
 - `both`: ECC plus project-local gstack.
 - `none`: base project metadata only.
 
+Matt Pocock's Skills is an independent workflow checkbox and CLI boolean. The four combinations below keep the existing pipeline unchanged:
+
+```bash
+node bin/repo-pattern.mjs setup --setup-pipeline none --with-matt-pocock-skills --yes
+node bin/repo-pattern.mjs setup --setup-pipeline ecc --with-matt-pocock-skills --yes
+node bin/repo-pattern.mjs setup --setup-pipeline gstack --with-matt-pocock-skills --yes
+node bin/repo-pattern.mjs setup --setup-pipeline both --with-matt-pocock-skills --yes
+```
+
+This writes project-local `enabledPlugins["mattpocock-skills@mattpocock"]` and the `mattpocock` Git marketplace entry. It configures the plugin; it does not install or download it, copy skill files, or run a skill. Open a new Claude Code session and run `/mattpocock-skills:setup-matt-pocock-skills` manually. Deselecting Matt on a later setup removes only those two managed entries and preserves unrelated settings, caches, global installs, and user-scope configuration. `--dry-run` reports planned configuration only and writes nothing.
+
 `gstack` requires Git and Bun v1.4.2+ on `PATH`. repo-pattern never downloads Bun. Setup invokes the upstream checkout's `setup --local` from the target project, preserving upstream skill publication, renders, and links instead of rewriting copies. Upstream local mode is deprecated but remains the selected project-local installation mode. The installer uses project-local state, an isolated home/configuration, and a local Chromium cache; team mode, harness autodetection, and OS font installation are disabled. The previous checkout and installation artifacts are retained for rollback while the installer runs against stable final paths. Runtime probes have thirty-second deadlines. Setup persists the project-local gstack runtime environment and the upstream per-install render path in `.claude/settings.json` so later hooks use the same installation identity. Conflicting existing values block setup rather than being overwritten.
 
 Use `GSTACK_SKIP_PLAYWRIGHT=1` for an explicit browser-install opt-out. The skipped status is persisted and reported by `doctor`; it does not mean browser workflows are ready. Rerun the same setup command without this environment variable to install and verify Chromium or repair missing dependencies and binaries. Chromium is stored under `.claude/skills/gstack/.repo-pattern-runtime/chromium`, not in a global browser cache.

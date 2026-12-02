@@ -2,6 +2,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_EFFORT_LEVEL, EFFORT_LEVELS, nextEffortIndex, renderEffortPicker } from "../../src/ui/prompt.mjs";
 import { createProgressReporter, createSetupProgress } from "../../src/ui/progress.mjs";
+import { wizardPages } from "../../src/ui/setup-wizard.mjs";
+
+test("workflow page exposes independent Matt selection", () => {
+  // protects=the workflow page option list and unchecked default; fails_when=Matt is absent or appears under optional skills; no_claim=keyboard selection and all eight combinations are covered by the dedicated setup wizard tests.
+  const page = wizardPages({ setupPipeline: "none", applyRules: false, ruleMode: "auto", rules: [], mcpServers: [], mcpValues: {}, optionalSkills: [], localSettingsEnv: {}, effortLevel: "medium", permissionConfig: { bypass: "deny" }, attributionConfig: { mode: "off" }, mattPocockSkills: false, migrationChoice: "yes", retryChoice: "none" }, { mcpServers: [], mcpInputs: () => [], ruleModes: [], rules: [], optionalSkills: [], localSettings: [], claudeCodeVersion: "" })[0];
+  assert.equal(page.id, "pipeline");
+  assert.deepEqual(page.options.map(({ value }) => value), ["ecc", "gstack", "mattpocock-skills"]);
+  assert.equal(page.options.length, 3);
+});
+
 test("progress formatting preserves bounded reporter output", () => {
   // protects=progress percentages, detail retention, completion/failure emission, and empty setup progress; fails_when=progress lines, percentages, or terminal states change; no_claim=TTY animation or external command timing.
   const durable = [];

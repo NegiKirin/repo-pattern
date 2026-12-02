@@ -292,6 +292,16 @@ assert.deepEqual(reconcileLocalPluginSettings({ enabledPlugins: { "unknown@plugi
   "ecc@ecc": true,
   "impeccable@impeccable": true
 });
+// protects=exact Matt enable/disable reconciliation and unrelated settings; fails_when=managed entries drift or unrelated entries disappear; no_claim=filesystem writes or plugin download.
+assert.deepEqual(reconcileLocalPluginSettings({ custom: true, enabledPlugins: { "mattpocock-skills@mattpocock": true, "unknown@plugin": true }, extraKnownMarketplaces: { mattpocock: { stale: true }, unknown: { keep: true } } }, { setupPipeline: "none", optionalSkills: [], mattPocockSkills: true }), {
+  custom: true,
+  enabledPlugins: { "unknown@plugin": true, "mattpocock-skills@mattpocock": true },
+  extraKnownMarketplaces: { unknown: { keep: true }, mattpocock: { source: { source: "git", url: "https://github.com/mattpocock/skills.git" } } }
+});
+assert.deepEqual(reconcileLocalPluginSettings({ enabledPlugins: { "mattpocock-skills@mattpocock": true, "unknown@plugin": true }, extraKnownMarketplaces: { mattpocock: {}, unknown: { keep: true } } }, { setupPipeline: "none", optionalSkills: [], mattPocockSkills: false }), {
+  enabledPlugins: { "unknown@plugin": true },
+  extraKnownMarketplaces: { unknown: { keep: true } }
+});
 assert.deepEqual(applyPermissionSettings({ permissions: { deny: ["Read(.env)"] } }, { bypass: "allow" }), {
   permissions: { deny: ["Read(.env)"], defaultMode: "bypassPermissions" }
 });
@@ -347,6 +357,7 @@ assert.deepEqual(setupRetryOptions({
 }), {
   action: "setup",
   setupPipeline: "gstack",
+  mattPocockSkills: false,
   planTuneHooks: false,
   mcpServers: ["context7"],
   mcpValueNames: ["CONTEXT7_API_KEY"],

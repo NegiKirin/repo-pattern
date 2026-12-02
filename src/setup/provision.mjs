@@ -236,7 +236,7 @@ async function removeProvisionSnapshot(snapshot) {
   if (snapshot) await fs.rm(snapshot.snapshotRoot, { recursive: true, force: true });
 }
 
-export async function provisionProject({ sourceRoot, target, setupPipeline = "ecc", planTuneHooks = false, mcpServers = [], mcpValues = {}, dryRun = false, force = false, migrate = false, localSettingsEnv = null, effortLevel = "medium", attributionConfig = { mode: "off" }, permissionConfig = { bypass: "deny" }, ruleMode = "auto", rules = null, applyRules = null, optionalSkills = [], interactiveSetup = false, output = null, progressAdapter = null, renderProgress = null, onBeforeSuccessSummary = null, resolveGstackCheckout, testHooks = {} }) {
+export async function provisionProject({ sourceRoot, target, setupPipeline = "ecc", mattPocockSkills = false, planTuneHooks = false, mcpServers = [], mcpValues = {}, dryRun = false, force = false, migrate = false, localSettingsEnv = null, effortLevel = "medium", attributionConfig = { mode: "off" }, permissionConfig = { bypass: "deny" }, ruleMode = "auto", rules = null, applyRules = null, optionalSkills = [], interactiveSetup = false, output = null, progressAdapter = null, renderProgress = null, onBeforeSuccessSummary = null, resolveGstackCheckout, testHooks = {} }) {
   const presentation = output || {};
   const createProgress = progressAdapter?.create || (() => null);
   if (!SETUP_PIPELINES.includes(setupPipeline)) throw new Error(`Unknown setup pipeline: ${setupPipeline}. Available: ${SETUP_PIPELINES.join(", ")}`);
@@ -329,7 +329,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     await copyAgentInputHook(sourceRoot, target, { dryRun, silent: interactiveSetup, testHook: testHooks.copyAgentInputHook });
     advanceWorkspace("Writing Claude settings");
     await appendGitignoreLine(target, ".claude/", { dryRun, silent: interactiveSetup });
-    await writeLocalSettings({ sourceRoot, target, localSettingsEnv, effortLevel, setupPipeline, optionalSkills, dryRun, silent: interactiveSetup });
+    await writeLocalSettings({ sourceRoot, target, localSettingsEnv, effortLevel, setupPipeline, optionalSkills, mattPocockSkills, dryRun, silent: interactiveSetup });
     advanceWorkspace("Writing local settings");
     await ensureRepoPatternGitignore(target, { dryRun, silent: interactiveSetup });
     advanceWorkspace("Writing workspace state");
@@ -463,12 +463,17 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     : warnings.length
       ? "resolve warnings, then run claude"
       : `cd ${shellQuote(target)} && claude`;
-  const compactSummary = warnings.length > 0 ? [["Warnings", warnings.join("; ")]] : [];
+  const mattGuidance = ["plugin configured; open a new Claude Code session, then run /mattpocock-skills:setup-matt-pocock-skills manually"];
+  const compactSummary = [
+    ...(warnings.length > 0 ? [["Warnings", warnings.join("; ")]] : []),
+    ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; no files written" : mattGuidance[0]]] : [])
+  ];
   const detailedSummary = [
     ["Status", dryRun ? `preview only; ${pending.length ? `${pending.join(", ")} pending` : presentation.style?.("success", "ready") || "ready"}` : pending.length ? `${pending.join(", ")} pending` : presentation.style?.("success", "ready") || "ready"],
     ["Target", target],
     ["Setup pipeline", setupPipeline],
     ["Pipeline scope", setupPipelineScope(setupPipeline)],
+    ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; not installed or downloaded" : mattGuidance[0]]] : []),
     ...(usesGstack(setupPipeline) ? [["gstack", "installed at .claude/skills/gstack"], ["Plan-tune hooks", planTuneHooks ? "installed in .claude/settings.json" : "not installed"]] : []),
     [dryRun ? "Would write" : "Written", `CLAUDE.md (if missing), .claude/, .mcp.json, .repo-pattern/.repo-pattern.json, .repo-pattern/.repo-pattern.lock.json${optionalSkills.length ? ", optional skill/plugin config" : ""}`],
     ["Doctor", dryRun ? "skipped (dry-run)" : presentation.style?.("success", "passed") || "passed"],

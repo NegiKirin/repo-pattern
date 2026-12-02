@@ -72,7 +72,7 @@ const initial = {
 
 test("setup wizard preserves state pruning, page order, validation, and terminal rendering", async () => {
   // protects=setup wizard defaults, page visibility, cursor movement, validation, and Ink frames; fails_when=selection order, state pruning, prompt text, masking, or rendered controls change; no_claim=physical TTY behavior or full interactive setup orchestration.
-  assert.deepEqual(wizardPages({ ...initial, setupPipeline: "none" }, data).find((page) => page.id === "pipeline").options.map((option) => option.value), ["ecc", "gstack"]);
+  assert.deepEqual(wizardPages({ ...initial, setupPipeline: "none", mattPocockSkills: false }, data).find((page) => page.id === "pipeline").options.map((option) => option.value), ["ecc", "gstack", "mattpocock-skills"]);
   assert.equal(nextMenuCursor(0, "up", 0), 0);
   assert.equal(nextMenuCursor(0, "up", 3), 2);
   assert.equal(nextMenuCursor(2, "down", 3), 0);

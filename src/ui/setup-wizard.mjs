@@ -9,7 +9,8 @@ const { version } = createRequire(import.meta.url)("../../package.json");
 
 const PIPELINE_OPTIONS = [
   { value: "ecc", label: "ECC", hint: "project-scoped plugin with optional project rules" },
-  { value: "gstack", label: "gstack", hint: "project-local at .claude/skills/gstack; requires Git and Bun" }
+  { value: "gstack", label: "gstack", hint: "project-local at .claude/skills/gstack; requires Git and Bun" },
+  { value: "mattpocock-skills", label: "Matt Pocock's Skills", hint: "project-local plugin configuration; run its setup skill manually" }
 ];
 const MODEL_SETTING_NAMES = new Set([
   "ANTHROPIC_BASE_URL",
@@ -27,9 +28,9 @@ function usesGstack(pipeline) {
   return pipeline === "gstack" || pipeline === "both";
 }
 
-function pipelineValues(pipeline) {
-  if (pipeline === "both") return ["ecc", "gstack"];
-  return pipeline === "none" ? [] : [pipeline];
+function pipelineValues(pipeline, mattPocockSkills = false) {
+  const values = pipeline === "both" ? ["ecc", "gstack"] : pipeline === "none" ? [] : [pipeline];
+  return mattPocockSkills ? [...values, "mattpocock-skills"] : values;
 }
 
 function selectedPipeline(values) {
@@ -39,8 +40,12 @@ function selectedPipeline(values) {
   return "none";
 }
 
+function selectedMattPocockSkills(values) {
+  return values.includes("mattpocock-skills");
+}
+
 function valueForPage(state, page) {
-  if (page.id === "pipeline") return pipelineValues(state.setupPipeline);
+  if (page.id === "pipeline") return pipelineValues(state.setupPipeline, state.mattPocockSkills);
   if (page.id === "mcpServers") return state.mcpServers || [];
   if (page.id === "rules") return state.rules;
   if (page.id === "optionalSkills") return state.optionalSkills;
@@ -68,6 +73,7 @@ export function pruneWizardState(state, data) {
     next.permissionConfig = { bypass: "deny" };
   }
   next.planTuneHooks = usesGstack(next.setupPipeline);
+  next.mattPocockSkills = Boolean(next.mattPocockSkills);
   if (usesEcc(next.setupPipeline)) next.applyRules = true;
   if (!next.applyRules) {
     next.ruleMode = "auto";
@@ -114,7 +120,7 @@ export function previousPageIndex(pages, index) {
 
 function updatePage(state, page, value, data) {
   let next;
-  if (page.id === "pipeline") next = { ...state, setupPipeline: selectedPipeline(value) };
+  if (page.id === "pipeline") next = { ...state, setupPipeline: selectedPipeline(value), mattPocockSkills: selectedMattPocockSkills(value) };
   else if (page.id === "installRules") next = { ...state, applyRules: value };
   else if (page.id === "retryChoice") next = { ...state, retryChoice: value };
   else if (page.id === "migrationChoice") next = { ...state, migrationChoice: value };
