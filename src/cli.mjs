@@ -43,6 +43,7 @@ async function parseArgs(argv) {
     target: ".",
     mcpServers: [],
     setupPipeline: "ecc",
+    mattPocockSkills: false,
     planTuneHooks: false,
     dryRun: false,
     force: false,
@@ -58,6 +59,7 @@ async function parseArgs(argv) {
     if (arg === "--target") options.target = requiredOptionValue(rest, i++, arg);
     else if (arg === "--mcp") options.mcpServers.push(requiredOptionValue(rest, i++, arg));
     else if (arg === "--setup-pipeline") options.setupPipeline = requiredOptionValue(rest, i++, arg);
+    else if (arg === "--with-matt-pocock-skills") options.mattPocockSkills = true;
     else if (arg === "--with-plan-tune-hooks") options.planTuneHooks = true;
     else if (arg === "--dry-run") options.dryRun = true;
     else if (arg === "--force") options.force = true;
@@ -125,6 +127,10 @@ Usage:
   repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline gstack --with-plan-tune-hooks --yes
   repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline both --yes
   repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline none --yes
+  repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline none --with-matt-pocock-skills --yes
+  repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline ecc --with-matt-pocock-skills --yes
+  repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline gstack --with-matt-pocock-skills --yes
+  repo-pattern setup --mcp context7 --mcp tavily --setup-pipeline both --with-matt-pocock-skills --yes
   repo-pattern setup --mcp context7 --mcp tavily --migrate --yes
   repo-pattern setup --with-skill taste --yes
   repo-pattern setup --with-skill ui-ux-pro-max --yes  # requires Python 3.x
@@ -151,6 +157,8 @@ Options:
                                   none: base project metadata only
   --with-plan-tune-hooks          Add gstack PreToolUse/PostToolUse hooks to .claude/settings.json
                                   Requires --setup-pipeline gstack or both. Default: not installed
+  --with-matt-pocock-skills       Configure Matt Pocock's Skills in project-local settings
+                                  Does not install/download the plugin; run /mattpocock-skills:setup-matt-pocock-skills in a new session
 
 Setup UI:
   setup uses ↑/↓ to move, Space to toggle MCP/rules choices, Enter to confirm, Esc/Ctrl+C to cancel

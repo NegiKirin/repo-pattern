@@ -9,6 +9,8 @@ import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 const GENERATED_ATTRIBUTION_HOOK_SOURCE = "generated-attribution-removal";
 const AGENT_INPUT_HOOK_SOURCE = "agent-input-sanitization";
 const LEGACY_AGENT_INPUT_COMMAND = "jq -c 'if (.tool_input | has(\"effort\") or has(\"isolation\")) then {hookSpecificOutput: {hookEventName: \"PreToolUse\", updatedInput: (.tool_input | del(.effort, .isolation)), additionalContext: \"Agent effort and isolation were removed by the user hook. Do not assume worktree or remote isolation; verify the actual working directory and checkout.\"}} else {} end'";
+const MATT_POCOCK_PLUGIN_ID = "mattpocock-skills@mattpocock";
+const MATT_POCOCK_MARKETPLACE = { source: { source: "git", url: "https://github.com/mattpocock/skills.git" } };
 
 export function validateAgentHookSettingsShape(settings = {}) {
   if (settings.hooks?.PreToolUse !== undefined && !Array.isArray(settings.hooks.PreToolUse)) {
@@ -159,17 +161,26 @@ export function applyLocalSettings(settings, localSettingsEnv) {
   return { ...settings, env };
 }
 
-export function reconcileLocalPluginSettings(settings = {}, { setupPipeline, optionalSkills = [] }) {
+export function reconcileLocalPluginSettings(settings = {}, { setupPipeline, optionalSkills = [], mattPocockSkills = false }) {
   const { attribution, ...withoutAttribution } = settings;
   const withoutManagedSkills = reconcilePluginSkillSettings(withoutAttribution, optionalSkills);
   const enabledPlugins = { ...(withoutManagedSkills.enabledPlugins || {}) };
   const extraKnownMarketplaces = { ...(withoutManagedSkills.extraKnownMarketplaces || {}) };
   delete enabledPlugins[ECC_PLUGIN.id];
   delete extraKnownMarketplaces[ECC_PLUGIN.marketplaceName];
+  delete enabledPlugins[MATT_POCOCK_PLUGIN_ID];
+  delete extraKnownMarketplaces.mattpocock;
   const withoutManagedPlugins = { ...withoutManagedSkills, enabledPlugins, extraKnownMarketplaces };
-  return setupPipeline === "ecc" || setupPipeline === "both"
+  const withPipeline = setupPipeline === "ecc" || setupPipeline === "both"
     ? applyEccPluginSettings(withoutManagedPlugins)
     : withoutManagedPlugins;
+  return mattPocockSkills
+    ? {
+      ...withPipeline,
+      enabledPlugins: { ...(withPipeline.enabledPlugins || {}), [MATT_POCOCK_PLUGIN_ID]: true },
+      extraKnownMarketplaces: { ...(withPipeline.extraKnownMarketplaces || {}), mattpocock: MATT_POCOCK_MARKETPLACE }
+    }
+    : withPipeline;
 }
 
 export async function rejectClaudeSymlink(target, { dryRun = false } = {}) {
@@ -196,7 +207,7 @@ export async function rejectClaudeSymlink(target, { dryRun = false } = {}) {
   }
 }
 
-export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv = {}, effortLevel = "medium", setupPipeline, optionalSkills, dryRun, silent = false }) {
+export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv = {}, effortLevel = "medium", setupPipeline, optionalSkills, mattPocockSkills = false, dryRun, silent = false }) {
   if (isTracked(target, ".claude/settings.local.json")) throw new Error(".claude/settings.local.json is tracked. Untrack it before writing local provider settings.");
   const claudeDir = path.join(target, ".claude");
   await rejectClaudeSymlink(target, { dryRun });
@@ -207,7 +218,7 @@ export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv 
       ...template,
       ...current,
       env: { ...(template.env || {}), ...(current.env || {}) }
-    }, localSettingsEnv), { setupPipeline, optionalSkills }),
+    }, localSettingsEnv), { setupPipeline, optionalSkills, mattPocockSkills }),
     effortLevel
   }), {
     dryRun,

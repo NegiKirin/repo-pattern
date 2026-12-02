@@ -61,6 +61,7 @@ Common options:
 --target /path/to/project
 --mcp context7             # repeat for each selected server
 --setup-pipeline ecc       # ecc (default), gstack, both, or none
+--with-matt-pocock-skills  # configure project-local plugin settings; not an install/download
 --with-plan-tune-hooks     # requires gstack or both
 --with-rules               # install auto-detected ECC rules for gstack or none
 --with-skill ui-ux-pro-max
@@ -69,6 +70,15 @@ Common options:
 --force
 --dry-run
 --yes
+```
+
+Matt Pocock's Skills can accompany any workflow:
+
+```bash
+repo-pattern setup --setup-pipeline none --with-matt-pocock-skills --yes
+repo-pattern setup --setup-pipeline ecc --with-matt-pocock-skills --yes
+repo-pattern setup --setup-pipeline gstack --with-matt-pocock-skills --yes
+repo-pattern setup --setup-pipeline both --with-matt-pocock-skills --yes
 ```
 
 ## MCP servers
@@ -119,6 +129,7 @@ target-project/
 - Basic OS/IDE noise is added to `.gitignore` during setup.
 - ECC rule application atomically replaces only repo-pattern-managed `.claude/rules/ecc/` and `.claude/agents/`.
 - Optional external skills are opt-in through `--with-skill`, `--with-skills`, or interactive setup.
+- Matt Pocock's Skills is selected independently on the workflow page or with `--with-matt-pocock-skills`, alongside any `setupPipeline` value. Use `--setup-pipeline none --with-matt-pocock-skills --yes` for Matt only; use `--dry-run` to preview without writing. Setup configures the project-local plugin and Git marketplace entries but does not install or download the plugin. Open a new Claude Code session and run `/mattpocock-skills:setup-matt-pocock-skills` manually. Deselecting it on a later setup removes only those two managed entries; caches, global installs, and user settings are untouched.
 - gstack requires Git and Bun v1.4.2+ on `PATH`; repo-pattern never downloads Bun. Its gstack pipeline runs upstream `setup --local` with project-local state and an isolated installer home; it does not enable team mode or install OS packages.
 - When the target is a Git worktree, setup installs a local, bypassable `commit-msg` hook that removes exact Claude co-author trailers only when attribution mode is `off`; existing hooks are composed safely or left untouched on conflicts.
 

@@ -31,10 +31,11 @@ function safeRetryLocalSettingsEnv(localSettingsEnv = {}) {
   return retryLocalSettingsEnv(localSettingsEnv);
 }
 
-export function setupRetryOptions({ action, setupPipeline, planTuneHooks = false, mcpConfig, mcpValues = {}, ruleConfig, optionalSkills, localSettingsEnv, effortLevel = DEFAULT_EFFORT_LEVEL, attributionConfig, permissionConfig = { bypass: "deny" }, dryRun }) {
+export function setupRetryOptions({ action, setupPipeline, mattPocockSkills = false, planTuneHooks = false, mcpConfig, mcpValues = {}, ruleConfig, optionalSkills, localSettingsEnv, effortLevel = DEFAULT_EFFORT_LEVEL, attributionConfig, permissionConfig = { bypass: "deny" }, dryRun }) {
   return {
     action,
     setupPipeline,
+    mattPocockSkills,
     planTuneHooks,
     mcpServers: mcpConfig.mcpServers,
     mcpValueNames: Object.keys(persistedMcpValues(mcpValues)),
@@ -59,6 +60,7 @@ export function setupOptionsFromLock(lock) {
   if (!options) return null;
   return {
     ...options,
+    mattPocockSkills: Boolean(options.mattPocockSkills),
     effortLevel: options.effortLevel || DEFAULT_EFFORT_LEVEL,
     permissionConfig: ["allow", "deny", "user", "preserve"].includes(options.permissionConfig?.bypass)
       ? { bypass: options.permissionConfig.bypass }
@@ -133,7 +135,7 @@ function defaultRuleConfig(setupPipeline, applyRules, detection) {
 const defaultOutput = { summary: printSummary, audit: printAudit, doctor: printDoctor, style, warn: (...args) => console.warn(...args), log: (...args) => console.log(...args) };
 const defaultProgressAdapter = { create: createSetupProgress };
 
-export async function setupProject({ sourceRoot, target, mcpServers = [], setupPipeline = "ecc", planTuneHooks = false, dryRun = false, force = false, migrate = false, yes = false, applyRules = false, optionalSkills = [], output = defaultOutput, progressAdapter = defaultProgressAdapter, checkClaude = checkClaudeCode, interactionRunner = runSetupInteraction, provision = provisionProject }) {
+export async function setupProject({ sourceRoot, target, mcpServers = [], setupPipeline = "ecc", mattPocockSkills = false, planTuneHooks = false, dryRun = false, force = false, migrate = false, yes = false, applyRules = false, optionalSkills = [], output = defaultOutput, progressAdapter = defaultProgressAdapter, checkClaude = checkClaudeCode, interactionRunner = runSetupInteraction, provision = provisionProject }) {
   if (!SETUP_PIPELINES.includes(setupPipeline)) throw new Error(`Unknown setup pipeline: ${setupPipeline}. Available: ${SETUP_PIPELINES.join(", ")}`);
   if (planTuneHooks && !["gstack", "both"].includes(setupPipeline)) throw new Error("--with-plan-tune-hooks requires --setup-pipeline gstack or both.");
   if (!isInteractive()) {
@@ -148,6 +150,7 @@ export async function setupProject({ sourceRoot, target, mcpServers = [], setupP
       target,
       mcpServers: mcpServers.length > 0 ? mcpServers : defaultMcpServers,
       setupPipeline,
+      mattPocockSkills,
       mcpValues: await readGeneratedMcpValues(target),
       dryRun,
       force,
@@ -201,6 +204,7 @@ export async function setupProject({ sourceRoot, target, mcpServers = [], setupP
     migrationChoice: action === "migrate" && !requestedMigrate ? "pending" : "yes",
     retryChoice: previousOptions ? "pending" : "none",
     setupPipeline: interactiveSetupPipeline(previousOptions),
+    mattPocockSkills: mattPocockSkills || previousOptions?.mattPocockSkills || false,
     planTuneHooks: usesGstack(interactiveSetupPipeline(previousOptions)),
     applyRules: previousOptions?.applyRules || applyRules || usesEcc(interactiveSetupPipeline(previousOptions)),
     mcpServers: previousOptions?.mcpServers || (mcpServers.length > 0 ? mcpServers : defaultMcpServers),
@@ -237,13 +241,15 @@ export async function setupProject({ sourceRoot, target, mcpServers = [], setupP
   const effortLevel = wizardState.effortLevel;
   const attributionConfig = wizardState.attributionConfig;
 
-  const retryOptions = setupRetryOptions({ action, setupPipeline: selectedSetupPipeline, planTuneHooks: selectedPlanTuneHooks, mcpConfig, mcpValues, ruleConfig, optionalSkills: selectedOptionalSkills, localSettingsEnv, effortLevel, attributionConfig, permissionConfig, dryRun });
+  const selectedMattPocockSkills = wizardState.mattPocockSkills;
+  const retryOptions = setupRetryOptions({ action, setupPipeline: selectedSetupPipeline, mattPocockSkills: selectedMattPocockSkills, planTuneHooks: selectedPlanTuneHooks, mcpConfig, mcpValues, ruleConfig, optionalSkills: selectedOptionalSkills, localSettingsEnv, effortLevel, attributionConfig, permissionConfig, dryRun });
   await writeSetupStatus(target, { status: "running", startedAt: new Date().toISOString(), failedStep: null, error: null, options: retryOptions }, { dryRun, silent: true });
   try {
     await provision({
       sourceRoot,
       target,
       setupPipeline: selectedSetupPipeline,
+      mattPocockSkills: selectedMattPocockSkills,
       planTuneHooks: selectedPlanTuneHooks,
       mcpServers: mcpConfig.mcpServers,
       mcpValues,
