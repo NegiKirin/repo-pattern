@@ -54,13 +54,9 @@ async function runtimeDirectories(checkout, create = true) {
 }
 
 async function browserProbe(checkout, runCommand, env) {
-  const probe = await fs.mkdtemp(path.join(env.TMPDIR, "probe-"));
-  try {
-    const html = path.join(probe, "index.html");
-    await fs.writeFile(html, "<!doctype html><title>repo-pattern probe</title><p>repo-pattern-ready</p>");
-    const source = `import { chromium } from ${JSON.stringify(path.join(checkout, "node_modules", "playwright", "index.mjs"))}; import { pathToFileURL } from 'node:url'; let browser; try { browser = await chromium.launch({headless:true,timeout:15000}); const page = await browser.newPage(); await page.goto(pathToFileURL(${JSON.stringify(html)}).href,{timeout:10000}); if(await page.textContent('p') !== 'repo-pattern-ready') throw new Error('local HTML probe failed'); } finally { if(browser) await browser.close(); }`;
-    await runCommand("bun", ["--eval", source], { cwd: checkout, env, timeout: GSTACK_RUNTIME_TIMEOUTS.probe, stage: "Chromium launch" });
-  } finally { await fs.rm(probe, { recursive: true, force: true }); }
+  const html = "data:text/html," + encodeURIComponent("<!doctype html><title>repo-pattern probe</title><p>repo-pattern-ready</p>");
+  const source = `import { chromium } from ${JSON.stringify(path.join(checkout, "node_modules", "playwright", "index.mjs"))}; let browser; try { browser = await chromium.launch({headless:true,timeout:15000}); const page = await browser.newPage(); await page.goto(${JSON.stringify(html)},{timeout:10000}); if(await page.textContent('p') !== 'repo-pattern-ready') throw new Error('local HTML probe failed'); } finally { if(browser) await browser.close(); }`;
+  await runCommand("bun", ["--eval", source], { cwd: checkout, env, timeout: GSTACK_RUNTIME_TIMEOUTS.probe, stage: "Chromium launch" });
 }
 
 export async function validateGstackRuntime(checkout, { browserSkipped = false, runCommand = runRuntimeCommand } = {}) {
