@@ -60,6 +60,33 @@ async function listDirNames(dir) {
   }
 }
 
+export function buildAuditFindings(audit) {
+  const needsSetup = audit.state !== "EMPTY";
+  return [
+    [needsSetup && !audit.hasClaudeDir, "workspace.claude-missing", ".claude missing"],
+    [needsSetup && !audit.hasMcpJson, "mcp.config-missing", ".mcp.json missing"],
+    [needsSetup && !audit.hasRepoPatternJson, "workspace.metadata-missing", ".repo-pattern/.repo-pattern.json missing"],
+    [audit.hasHardcodedMcpPath, "mcp.hardcoded-path", "hardcoded machine path in .mcp.json"],
+    [audit.hasSettingsLocalTracked, "settings.local-tracked", ".claude/settings.local.json tracked"],
+    [audit.hasSettingsHooks && audit.repoPattern?.workflow !== "gstack" && audit.repoPattern?.workflow !== "ecc-gstack", "settings.unexpected-hooks", ".claude/settings.json hooks not empty"],
+    [audit.gstack && !audit.gstack.checkoutValid, "gstack.checkout-invalid", "project-local gstack checkout is missing or invalid"],
+    [audit.gstack && !audit.gstack.stateValid, "gstack.state-missing", "project-local gstack state is missing"],
+    [audit.gstack && !audit.gstack.wrappersValid, "gstack.wrappers-drifted", "project-local gstack wrappers have drifted"],
+    [audit.gstack && !audit.gstack.assetsValid, "gstack.assets-drifted", "project-local gstack workflow assets have drifted"],
+    [audit.gstack && !audit.gstack.sidecarsValid, "gstack.sidecars-drifted", "project-local gstack review sidecars have drifted"],
+    [audit.lock?.gstack?.status === "failed", "gstack.bootstrap-failed", "project-local gstack bootstrap failed"],
+    [audit.repoPattern?.runtime?.localSkills === true && !audit.hasOnlyManagedSkills, "skills.managed-mismatch", ".claude/skills does not match managed optional skills"],
+    [audit.hasClaudeSkillsDir && !audit.hasOnlyManagedSkills, "skills.unmanaged", ".claude/skills contains unmanaged entries"],
+    [audit.hasClaudeCommandsDir, "workspace.commands-present", ".claude/commands present"],
+    [audit.hasClaudeHooksDir, "workspace.hooks-present", ".claude/hooks present"],
+    [audit.hasClaudeScriptsDir, "workspace.scripts-present", ".claude/scripts present"],
+    [audit.hasClaudeRulesDir && !audit.hasOnlyEccRulesDir, "rules.non-ecc", "non-ECC .claude/rules present"],
+    [audit.hasClaudeEccRulesDir && !audit.hasManagedEccRules, "ecc.rules-unmanaged", ".claude/rules/ecc is not repo-pattern-managed"],
+    [audit.hasManagedEccAgents && !audit.hasClaudeAgentsDir, "ecc.agents-missing", ".claude/agents is missing for repo-pattern-managed ECC agents"],
+    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
+  ].filter(([bad]) => bad).map(([, id, message]) => ({ id, severity: "warning", message }));
+}
+
 export async function auditProject(target, { output = null, silent = false } = {}) {
   let settings;
   try {
@@ -168,6 +195,7 @@ export async function auditProject(target, { output = null, silent = false } = {
     result.state = "PARTIAL";
   }
 
-  if (!silent) output?.audit?.(result);
-  return result;
+  const report = { ...result, findings: buildAuditFindings(result) };
+  if (!silent) output?.audit?.(report);
+  return report;
 }
