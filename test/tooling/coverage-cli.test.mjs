@@ -74,16 +74,22 @@ async function runCoverageCliChecks() {
   try {
     await fs.mkdir(path.join(runnerRoot, "scripts"));
     await fs.copyFile(runnerSource, path.join(runnerRoot, "scripts", "test-coverage.mjs"));
-    assert.match(await fs.readFile(path.join(runnerRoot, "scripts", "test-coverage.mjs"), "utf8"), /"--test", "--test-concurrency=1"/);
+    assert.match(await fs.readFile(path.join(runnerRoot, "scripts", "test-coverage.mjs"), "utf8"), /"--test", "--test-concurrency=4"/);
     const events = path.join(runnerRoot, "events.jsonl");
     await fs.writeFile(path.join(runnerRoot, "scripts", "lane.mjs"), `import fs from 'node:fs/promises'; import path from 'node:path'; const event={lane:process.env.RUNNER_LANE || path.basename(process.argv[1]), coverage:process.env.NODE_V8_COVERAGE, args:process.argv.slice(2)}; await fs.appendFile(process.env.RUNNER_EVENTS, JSON.stringify(event)+'\\n'); if(event.lane===process.env.RUNNER_FAIL_ON) process.exit(7);`);
-    const laneNames = ["check-coverage.mjs", "check-diff-coverage.mjs"];
-    for (const name of laneNames) await fs.writeFile(path.join(runnerRoot, "scripts", name), "import './lane.mjs';\n");
-    const runLanes = (failure) => run(node, ["scripts/test-coverage.mjs", "HEAD"], runnerRoot, { ...process.env, RUNNER_EVENTS: events, RUNNER_FAIL_ON: failure });
-    const assertCleanup = async (eventFile, expectedLanes, status) => {
-      assert.equal(status.status, expectedLanes.length === laneNames.length ? 0 : 1, status.stderr);
+    await fs.writeFile(path.join(runnerRoot, "fixture.test.mjs"), "import './scripts/lane.mjs';\n");
+    const laneNames = ["fixture.test.mjs", "check-coverage.mjs", "check-diff-coverage.mjs"];
+    for (const name of laneNames.slice(1)) await fs.writeFile(path.join(runnerRoot, "scripts", name), "import './lane.mjs';\n");
+    const { NODE_TEST_CONTEXT, RUNNER_LANE, ...environment } = process.env;
+    const runnerEnv = { ...environment, RUNNER_EVENTS: events, RUNNER_TEST_PATH: "fixture.test.mjs" };
+    const runLanes = (failure) => run(node, ["scripts/test-coverage.mjs", "HEAD"], runnerRoot, { ...runnerEnv, RUNNER_FAIL_ON: failure });
+    const assertCleanup = async (eventFile, expectedLanes, status, expectedStatus = 0) => {
+      assert.equal(status.status, expectedStatus, status.stderr);
       const eventsRead = (await fs.readFile(eventFile, "utf8")).trim().split("\n").map(JSON.parse);
       assert.deepEqual(eventsRead.map(({ lane }) => lane), expectedLanes);
+      assert.equal(new Set(eventsRead.map(({ coverage }) => coverage)).size, 1);
+      const phases = ["test", "aggregate", "diff"].slice(0, expectedLanes.length);
+      assert.deepEqual([...status.stderr.matchAll(/\[coverage\] (test|aggregate|diff): \d+ ms/g)].map((match) => match[1]), phases);
       for (const { coverage } of eventsRead) {
         assert(coverage);
         await assert.rejects(fs.access(coverage), { code: "ENOENT" });
@@ -96,15 +102,19 @@ async function runCoverageCliChecks() {
     // protects=runner forwards explicit base and defaults to HEAD only when absent; fails_when=branch coverage silently compares HEAD; no_claim=lane order assertions omit argument forwarding.
     for (const args of [[], ["fixture-base"]]) {
       await fs.writeFile(events, "");
-      const forwarded = run(node, ["scripts/test-coverage.mjs", ...args], runnerRoot, { ...process.env, RUNNER_EVENTS: events, RUNNER_FAIL_ON: "" });
+      const forwarded = run(node, ["scripts/test-coverage.mjs", ...args], runnerRoot, { ...runnerEnv, RUNNER_FAIL_ON: "" });
       await assertCleanup(events, laneNames, forwarded);
       const recorded = (await fs.readFile(events, "utf8")).trim().split("\n").map(JSON.parse);
-      assert.deepEqual(recorded.map(({ args: laneArgs }) => laneArgs), [[], [args[0] || "HEAD"]]);
+      assert.deepEqual(recorded.map(({ args: laneArgs }) => laneArgs), [[], [], [args[0] || "HEAD"]]);
     }
     await fs.writeFile(events, "");
     // protects=runner stops on first failed lane and cleans coverage; fails_when=later lane runs or temp directory remains; no_claim=success-path orchestration.
-    const failed = runLanes("check-coverage.mjs");
-    await assertCleanup(events, laneNames.slice(0, 1), failed);
+    for (const [index, lane] of laneNames.entries()) {
+      await fs.writeFile(events, "");
+      const failed = runLanes(lane);
+      await assertCleanup(events, laneNames.slice(0, index + 1), failed, 1);
+      assert.notEqual(failed.status, 0, failed.stderr);
+    }
   } finally {
     await fs.rm(runnerRoot, { recursive: true, force: true });
   }

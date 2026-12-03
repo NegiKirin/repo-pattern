@@ -3,7 +3,6 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { appendGitignoreLine, backupPaths, copyRecursiveWithProgress, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readRepoConfig, readRepoLock, removePath, repoConfigPath, repoLockPath, scanCopyTree, writeJson, writePrivateJson } from "./shared/fs-utils.mjs";
 import { runGitWithProgress } from "./shared/git-progress.mjs";
-import { printSummary } from "./ui/prompt.mjs";
 
 
 export const OPTIONAL_SKILL_GROUPS = [
@@ -427,7 +426,7 @@ export async function applyOptionalSkills({
   lock.optionalSkills = { appliedSkills, appliedAt: new Date().toISOString() };
   await writeJson(lockPath, lock, { dryRun, silent });
 
-  if (!silent) (output?.summary || printSummary)("Applied optional skills", [
+  if (!silent) (output?.summary || (await import("./ui/prompt.mjs")).printSummary)("Applied optional skills", [
     ["Plugin settings", pluginSkills.length ? ".claude/settings.local.json" : "none"],
     ["Local skill path", localSkills.length ? path.relative(target, destRoot) : "none"],
     ["Skills", selected.join(", ") || "none"]

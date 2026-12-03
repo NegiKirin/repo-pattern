@@ -2,16 +2,8 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import packageJson from "../package.json" with { type: "json" };
-import { auditProject } from "./audit.mjs";
-import { printAudit, printDoctor } from "./ui/reports.mjs";
-import { cleanupProject } from "./cleanup.mjs";
-import { generateMcp, listAvailableMcpServers, readGeneratedMcpValues } from "./mcp.mjs";
-import { doctorProject } from "./doctor.mjs";
-import { GSTACK_UPSTREAM_COMMIT, setupGstack, validateProjectGstack } from "./gstack/gstack.mjs";
+import { listAvailableMcpServers } from "./mcp.mjs";
 import { readJson } from "./shared/fs-utils.mjs";
-import { applyEccRules } from "./ecc/rules.mjs";
-import { printSummary } from "./ui/prompt.mjs";
-import { setupProject } from "./setup/setup.mjs";
 import { invalidOptionalSkills, OPTIONAL_SKILLS } from "./skills.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -185,14 +177,19 @@ async function main() {
         console.log(`repo-pattern ${packageJson.version}`);
         break;
       case "audit": {
+        const { auditProject } = await import("./audit.mjs");
+        const { printAudit } = await import("./ui/reports.mjs");
         const audit = await auditProject(options.target, { silent: true });
         printAudit(audit);
         break;
       }
-      case "setup":
+      case "setup": {
+        const { setupProject } = await import("./setup/setup.mjs");
         await setupProject({ sourceRoot, ...options });
         break;
+      }
       case "upgrade-gstack": {
+        const { GSTACK_UPSTREAM_COMMIT, setupGstack, validateProjectGstack } = await import("./gstack/gstack.mjs");
         const current = await validateProjectGstack(options.target);
         if (!current.checkoutValid || !current.stateValid) throw new Error("A repo-pattern-managed gstack installation is required before upgrading.");
         const settings = await readJson(path.join(options.target, ".claude", "settings.json"), {});
@@ -201,18 +198,29 @@ async function main() {
         if (result.status === "failed") throw new Error([result.error, ...(result.rollbackErrors || []), ...(result.recoverySnapshot ? [`Recovery snapshot retained at: ${result.recoverySnapshot}`] : [])].join("\n"));
         break;
       }
-      case "cleanup":
+      case "cleanup": {
+        const { cleanupProject } = await import("./cleanup.mjs");
         await cleanupProject({ sourceRoot, ...options });
         break;
-      case "mcp":
+      }
+      case "mcp": {
+        const { generateMcp, readGeneratedMcpValues } = await import("./mcp.mjs");
+        const { printSummary } = await import("./ui/prompt.mjs");
         await generateMcp({ sourceRoot, target: options.target, mcpServers: options.mcpServers.length > 0 ? options.mcpServers : DEFAULT_MCP_SERVERS, mcpValues: await readGeneratedMcpValues(options.target), yes: options.yes, dryRun: options.dryRun, output: { summary: printSummary, warn: console.warn } });
         break;
-      case "rules":
+      }
+      case "rules": {
+        const { applyEccRules } = await import("./ecc/rules.mjs");
+        const { printSummary } = await import("./ui/prompt.mjs");
         await applyEccRules({ target: options.target, dryRun: options.dryRun, output: { summary: printSummary } });
         break;
-      case "doctor":
+      }
+      case "doctor": {
+        const { doctorProject } = await import("./doctor.mjs");
+        const { printDoctor } = await import("./ui/reports.mjs");
         await doctorProject(options.target, { verbose: options.verbose, output: { doctor: printDoctor } });
         break;
+      }
       default:
         console.error(`Unknown command: ${options.command}`);
         process.exit(2);

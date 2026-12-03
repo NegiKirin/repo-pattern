@@ -128,6 +128,59 @@ test("doctor rejects symlinked lock state before auditing the workspace", async 
   }
 });
 
+test("doctor selects actionable repairs for each workspace surface", () => {
+  const output = [];
+  const previousLog = console.log;
+  console.log = (line = "") => output.push(String(line));
+  try {
+    for (const [label, expected] of [
+      ["settings.json not tracked", /Stop tracking this file/],
+      ["lock.json missing", /Restore the lock file/],
+      ["settings.json invalid", /Review and repair this generated configuration/],
+      [".mcp.json invalid", /Review and repair this generated configuration/],
+      [".claude exists", /Restore the .claude workspace directory/],
+      ...["skills", "commands", "hooks", "scripts"].map((name) => [`.claude/${name} unexpected`, /Move the unexpected runtime item/]),
+      ["gstack invalid", /Review the local gstack installation/],
+      ["ECC rules missing", /Restore the expected repo-pattern-managed ECC/],
+      ["ecc agents missing", /Restore the expected repo-pattern-managed ECC/],
+      ["unknown workspace path", /Repair by restoring the expected workspace path/]
+    ]) {
+      output.length = 0;
+      renderDoctor({ target: "/tmp/project", setupPipeline: "none", checks: [{ group: "Workspace", label, ok: false }], infoRows: [], verbose: false });
+      assert.match(output.join("\n"), expected, label);
+      assert.match(output.join("\n"), /The expected workspace condition is not met/);
+    }
+    output.length = 0;
+    renderDoctor({ target: "/tmp/project", setupPipeline: "none", checks: [], infoRows: [], verbose: false });
+    assert.match(output.join("\n"), /Status  PASS/);
+    assert.match(output.join("\n"), /N\/A/);
+    assert.match(output.join("\n"), /doctor --verbose/);
+    assert.doesNotMatch(output.join("\n"), /Issues|Warnings|Information/);
+  } finally {
+    console.log = previousLog;
+  }
+});
+
+test("audit distinguishes failed managed assets from empty and healthy workspaces", () => {
+  const output = [];
+  const previousLog = console.log;
+  console.log = (line = "") => output.push(String(line));
+  try {
+    printAudit({ target: "/tmp/project", state: "EMPTY" });
+    assert.doesNotMatch(output.join("\n"), /missing|drifted|not empty/);
+    output.length = 0;
+    printAudit({ target: "/tmp/project", state: "PARTIAL", hasClaudeDir: true, hasMcpJson: true, hasRepoPatternJson: true,
+      hasSettingsHooks: true, repoPattern: { workflow: "ecc-gstack", runtime: { localSkills: true } },
+      gstack: { checkoutValid: false, stateValid: false, wrappersValid: false, assetsValid: false, sidecarsValid: false },
+      lock: { gstack: { status: "failed" } }, hasClaudeAgentsDir: true, hasManagedEccAgents: false });
+    const text = output.join("\n");
+    for (const message of ["checkout is missing or invalid", "state is missing", "wrappers have drifted", "workflow assets have drifted", "review sidecars have drifted", "bootstrap failed", "does not match managed optional skills", ".claude/agents is not repo-pattern-managed"]) assert.ok(text.includes(message), message);
+    assert.doesNotMatch(text, /hooks not empty/);
+  } finally {
+    console.log = previousLog;
+  }
+});
+
 export async function runDoctorOutputChecks() {
   const target = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-doctor-output-"));
   try {
