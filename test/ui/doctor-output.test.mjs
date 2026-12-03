@@ -29,11 +29,16 @@ test("renderDoctor and printAudit cover warnings, repair guidance, and verbose c
     renderDoctor({
       target: "/tmp/project\u0000'", setupPipeline: "both", verbose: true,
       checks: [
-        { group: "Workspace", label: ".repo-pattern/.repo-pattern.json missing", ok: false, reason: "metadata missing" },
+        { id: "workspace.metadata", group: "Workspace", label: ".repo-pattern/.repo-pattern.json missing", ok: false, reason: "metadata missing",
+          repair: { id: "metadata", before: "Initialize repo-pattern with repo-pattern setup --target ", target: true, after: " --yes, or restore valid metadata from backup." } },
         { group: "Settings & MCP", label: ".mcp.json missing", ok: true },
         { group: "ECC", label: "ECC plugin installation is required", ok: true }
       ],
-      infoRows: ["browser skipped", "Project permissions.defaultMode=bypassPermissions", "normal information"]
+      notices: [
+        { id: "browser", severity: "warning", message: "browser skipped" },
+        { id: "permissions", severity: "warning", message: "Project permissions.defaultMode=bypassPermissions" },
+        { id: "status", severity: "info", message: "normal information" }
+      ]
     });
     const doctorText = output.join("\n");
     assert.match(doctorText, /FAIL/);
@@ -128,7 +133,43 @@ test("doctor rejects symlinked lock state before auditing the workspace", async 
   }
 });
 
-test("doctor selects actionable repairs for each workspace surface", () => {
+test("doctor rendering preserves explicit repair and notice meaning when wording changes", () => {
+  const output = [];
+  const previousLog = console.log;
+  console.log = (line = "") => output.push(String(line));
+  try {
+    const report = {
+      target: "/tmp/project with 'quote\u0000", setupPipeline: "none", verbose: false,
+      checks: [{ id: "workspace.metadata", group: "Workspace", ok: false,
+        label: "gstack browser healthy\u0000", reason: "Explicit reason\u0000",
+        repair: { id: "initialize", before: "Run setup --target ", target: true, after: " --yes.\u0000" } }],
+      infoRows: ["ignored legacy text"],
+      notices: [
+        { id: "warning", severity: "warning", message: "Plain warning\u0000" },
+        { id: "information", severity: "info", message: "browser skipped is information" }
+      ]
+    };
+    renderDoctor(report);
+    const text = output.join("\n");
+    assert.match(text, /Workspace  FAIL · 0 passed, 1 failed, 1 total/);
+    assert.match(text, /Why: Explicit reason/);
+    assert(text.includes("Repair: Run setup --target '/tmp/project with '\\''quote' --yes."));
+    assert.match(text, /! Plain warning/);
+    assert.match(text, /i browser skipped is information/);
+    assert.doesNotMatch(text, /ignored legacy|Review the local gstack|\u0000/);
+    output.length = 0;
+    renderDoctor({ ...report, checks: [], notices: [] });
+    assert.doesNotMatch(output.join("\n"), /Warnings|Information|ignored legacy/);
+    output.length = 0;
+    renderDoctor({ ...report, checks: [], notices: undefined, infoRows: ["browser skipped legacy"] });
+    assert.match(output.join("\n"), /i browser skipped legacy/);
+    assert.doesNotMatch(output.join("\n"), /Warnings/);
+  } finally {
+    console.log = previousLog;
+  }
+});
+
+test("metadata-less doctor reports use generic repairs without decoding labels", () => {
   const output = [];
   const previousLog = console.log;
   console.log = (line = "") => output.push(String(line));
@@ -147,7 +188,8 @@ test("doctor selects actionable repairs for each workspace surface", () => {
     ]) {
       output.length = 0;
       renderDoctor({ target: "/tmp/project", setupPipeline: "none", checks: [{ group: "Workspace", label, ok: false }], infoRows: [], verbose: false });
-      assert.match(output.join("\n"), expected, label);
+      assert.match(output.join("\n"), /Repair by restoring the expected workspace path/, label);
+      if (!label.startsWith("unknown")) assert.doesNotMatch(output.join("\n"), expected, label);
       assert.match(output.join("\n"), /The expected workspace condition is not met/);
     }
     output.length = 0;

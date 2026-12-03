@@ -33,6 +33,7 @@ test("inspection preserves healthy and drifted workspace files and wrapper repor
     const healthy = await doctor.inspectDoctorProject(target, { verbose: true });
     assert.equal(healthy.setupPipeline, "none");
     assert.equal(healthy.verbose, true);
+    assert.deepEqual(healthy.notices, [{ id: "setup-status", severity: "info", message: "setup pipeline: none" }]);
     assert(healthy.checks.length > 0 && healthy.checks.every((check) => check.ok));
     assert.deepEqual(await snapshot(target), before);
     const reports = [];
@@ -82,12 +83,52 @@ test("gstack inspection preserves workspace files and directories on browser suc
     assert(healthy.checks.some((check) => check.label.startsWith("gstack Chromium ready")));
     assert.deepEqual(await snapshot(target), before);
 
+    const lockPath = path.join(target, ".repo-pattern", ".repo-pattern.lock.json");
+    const lock = JSON.parse(await fs.readFile(lockPath, "utf8"));
+    await fs.writeFile(lockPath, JSON.stringify({ ...lock, gstack: { ...lock.gstack, installMode: "global" } }));
+    const installMode = await doctor.inspectDoctorProject(target);
+    assert.deepEqual(installMode.checks.find(({ id }) => id === "gstack.lock.install-mode"), {
+      id: "gstack.lock.install-mode", ok: false, label: "gstack install mode is project-local", silent: false,
+      group: "gstack", reason: "The project-local gstack installation or runtime is incomplete.",
+      repair: { id: "gstack", before: "Review the local gstack installation; rerun repo-pattern setup --target ", target: true, after: " --yes only if that pipeline is intended." }
+    });
+    await fs.writeFile(lockPath, JSON.stringify({ ...lock, gstack: { ...lock.gstack, path: "wrong", statePath: "wrong" } }));
+    const paths = await doctor.inspectDoctorProject(target);
+    assert.equal(paths.checks.find(({ id }) => id === "gstack.lock.paths").repair.id, "gstack");
+    await fs.writeFile(lockPath, JSON.stringify({ ...lock, ecc: { appliedAgents: ["keyword-error"], agentsSyncedBy: "repo-pattern-auto-cache" } }));
+    const eccReport = await doctor.inspectDoctorProject(target);
+    const eccCheck = eccReport.checks.find(({ id }) => id === "ecc.agents-provenance");
+    assert.equal(eccCheck.group, "ECC");
+    assert.equal(eccCheck.repair.id, "lock");
+    await fs.writeFile(lockPath, JSON.stringify(lock));
+    const settingsPath = path.join(target, ".claude", "settings.json");
+    const settings = JSON.parse(await fs.readFile(settingsPath, "utf8"));
+    await fs.writeFile(settingsPath, JSON.stringify({ ...settings, hooks: { "keyword-error": [{ hooks: [{ command: "keyword-error" }] }] } }));
+    const settingsReport = await doctor.inspectDoctorProject(target);
+    const settingsCheck = settingsReport.checks.find(({ id }) => id === "gstack.plan-tune-settings");
+    assert.equal(settingsCheck.repair.id, "gstack");
+    assert.equal(settingsCheck.reason, "Generated settings or selected MCP server values do not match the expected project state.");
+    settingsCheck.repair.before = "mutated";
+    const isolated = await doctor.inspectDoctorProject(target);
+    assert.notEqual(isolated.checks.find(({ id }) => id === "gstack.plan-tune-settings").repair.before, "mutated");
+    await fs.writeFile(settingsPath, JSON.stringify(settings));
+
     await fs.writeFile(path.join(checkout, "node_modules", "playwright", "index.mjs"),
       "export const chromium={launch:async()=>({newPage:async()=>({goto:async()=>{},textContent:async()=> 'unexpected'}),close:async()=>{}})}");
     const failedBefore = await snapshot(target);
     const failed = await doctor.inspectDoctorProject(target);
     assert(failed.checks.some((check) => !check.ok && check.label.startsWith("gstack Chromium failed")));
     assert.deepEqual(await snapshot(target), failedBefore);
+
+    const documentPath = path.join(target, ".repo-pattern", "gstack", "documents.json");
+    const resources = ["settings.json", "ECC-lock.json.md"];
+    await fs.writeFile(documentPath, JSON.stringify({ version: 2, files: resources.map((resource) => ({ path: resource, sha256: "0".repeat(64) })) }));
+    const collisions = await doctor.inspectDoctorProject(target);
+    assert.deepEqual(collisions.checks.filter(({ id }) => id === "gstack.documents.file").map(({ id, resource, group, reason, repair }) => [id, resource, group, reason, repair.id]), [
+      ["gstack.documents.file", "settings.json", "gstack", "The project-local gstack installation or runtime is incomplete.", "gstack"],
+      ["gstack.documents.file", "ECC-lock.json.md", "gstack", "The project-local gstack installation or runtime is incomplete.", "gstack"]
+    ]);
+    assert.equal(collisions.checks.find(({ id }) => id === "gstack.runtime.chromium").ok, false);
   } finally {
     console.log = previousLog;
     await fs.rm(target, { recursive: true, force: true });
@@ -131,6 +172,36 @@ test("inspection returns unhealthy checks without presentation or workspace writ
     assert.equal(report.setupPipeline, "ecc");
     assert.equal(report.verbose, false);
     assert.equal(report.checks.length, 19);
+    assert.deepEqual(report.checks.map(({ id, group, repair }) => [id, group, repair.id]), [
+      ["workspace.skills-preserved", "Workspace", "runtime"],
+      ["workspace.commands-absent", "Workspace", "runtime"],
+      ["workspace.hooks-managed", "Workspace", "runtime"],
+      ["workspace.scripts-absent", "Workspace", "runtime"],
+      ["workspace.ecc-managed", "ECC", "ecc"],
+      ["workspace.claude", "Workspace", "claude"],
+      ["settings.attribution-hook", "Settings & MCP", "settings"],
+      ["settings.not-tracked", "Settings & MCP", "untracked"],
+      ["settings-local.not-tracked", "Settings & MCP", "untracked"],
+      ["mcp.not-tracked", "Settings & MCP", "untracked"],
+      ["lock.not-tracked", "Settings & MCP", "untracked"],
+      ["mcp.paths", "Settings & MCP", "settings"],
+      ["metadata.exists", "Workspace", "metadata"],
+      ["metadata.workflow", "Workspace", "metadata"],
+      ["metadata.local-skills", "Workspace", "metadata"],
+      ["metadata.local-commands", "Workspace", "metadata"],
+      ["metadata.local-hooks", "Workspace", "metadata"],
+      ["metadata.local-scripts", "Workspace", "metadata"],
+      ["metadata.local-rules", "Workspace", "metadata"]
+    ]);
+    assert.deepEqual(report.checks.find((check) => check.label === ".claude/skills is preserved for initialized repo-pattern projects"), {
+      id: "workspace.skills-preserved",
+      ok: true,
+      label: ".claude/skills is preserved for initialized repo-pattern projects",
+      silent: false,
+      group: "Workspace",
+      reason: "An unexpected Claude runtime path is present or required workspace metadata is missing.",
+      repair: { id: "runtime", before: "Move the unexpected runtime item only after confirming it is not project-owned; rerun repo-pattern setup --target ", target: true, after: " --yes if this project should be initialized." }
+    });
     assert(report.checks.some((check) => !check.ok && check.label === ".claude exists"));
     assert.deepEqual(output, []);
     assert.deepEqual(await fs.readdir(target), []);

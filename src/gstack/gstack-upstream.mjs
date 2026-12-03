@@ -57,12 +57,15 @@ export async function manifestForPaths(target, paths) {
   return { version: 1, owner: GSTACK_UPSTREAM_OWNER, entries };
 }
 
-export async function verifyUpstreamManifest(target, manifest) {
+export async function verifyUpstreamManifest(target, manifest, diagnostics = []) {
   const errors = [];
+  const report = (id, resource) => diagnostics.push(resource ? { id, resource } : { id });
   if (manifest?.version !== 1 || manifest.owner !== GSTACK_UPSTREAM_OWNER || !Array.isArray(manifest.entries) || manifest.entries.length === 0) {
+    report("gstack.upstream.manifest");
     return ["upstream-manifest.json: invalid or missing upstream publication manifest; rerun repo-pattern setup"];
   }
   if (manifest.entries.some((entry) => !entry || typeof entry.root !== "string" || !/^\.claude\/skills\/[a-z0-9_-]+$/.test(entry.root) || entry.root === ".claude/skills/gstack" || typeof entry.path !== "string" || !entry.path || entry.path.split("/").some((part) => !part || part === "." || part === "..") || path.isAbsolute(entry.path) || !["file", "symlink"].includes(entry.type))) {
+    report("gstack.upstream.entry");
     return ["upstream-manifest.json: invalid upstream publication entry; preserve user changes before setup"];
   }
   const expected = new Set(manifest.entries.map((entry) => `${entry.root}/${entry.path}`));
@@ -72,9 +75,9 @@ export async function verifyUpstreamManifest(target, manifest) {
       const stat = await fs.lstat(path.join(target, root));
       if (!stat.isDirectory() || stat.isSymbolicLink()) throw new Error("publication root changed");
       for (const entry of await collect(path.join(target, root), path.join(target, root), path.resolve(target))) {
-        if (!expected.has(`${root}/${entry.path}`)) errors.push(`${root}/${entry.path}: unmanaged publication file; preserve user changes before setup`);
+        if (!expected.has(`${root}/${entry.path}`)) { report("gstack.upstream.publication", `${root}/${entry.path}`); errors.push(`${root}/${entry.path}: unmanaged publication file; preserve user changes before setup`); }
       }
-    } catch (error) { errors.push(`${root}: ${error.message}`); }
+    } catch (error) { report("gstack.upstream.publication", root); errors.push(`${root}: ${error.message}`); }
   }
   for (const entry of manifest.entries) {
     try {
@@ -93,6 +96,7 @@ export async function verifyUpstreamManifest(target, manifest) {
         if (digest !== entry.sha256) throw new Error("linked publication bytes changed");
       }
     } catch (error) {
+      report("gstack.upstream.publication", `${entry?.root || "upstream"}/${entry?.path || "unknown"}`);
       errors.push(`${entry?.root || "upstream"}/${entry?.path || "unknown"}: upstream publication integrity failure: ${error.message}; preserve user changes and rerun repo-pattern setup`);
     }
   }

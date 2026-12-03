@@ -43,10 +43,14 @@ test("doctor and audit reports preserve grouped warnings, repairs, and safe targ
       target: "/tmp/doctor\nunsafe",
       setupPipeline: "ecc",
       checks: [
-        { ok: false, label: ".mcp.json is not tracked", group: "Settings & MCP", reason: "tracked" },
+        { id: "mcp.untracked", ok: false, label: ".mcp.json is not tracked", group: "Settings & MCP", reason: "tracked",
+          repair: { id: "untrack", before: "Stop tracking this file and retain the local copy; deleting it is not required. If credentials were committed, revoke and rotate them. Never delete local config as a substitute." } },
         { ok: true, label: ".claude exists", group: "Workspace" }
       ],
-      infoRows: ["browser skipped by persisted GSTACK_SKIP_PLAYWRIGHT=1", "setup pipeline: ecc"],
+      notices: [
+        { id: "browser", severity: "warning", message: "browser skipped by persisted GSTACK_SKIP_PLAYWRIGHT=1" },
+        { id: "setup", severity: "info", message: "setup pipeline: ecc" }
+      ],
       verbose: true
     });
     printAudit({ target: "/tmp/audit", state: "PARTIAL", hasClaudeDir: false, hasMcpJson: false, hasRepoPatternJson: false, hasHardcodedMcpPath: true, hasSettingsLocalTracked: false, hasSettingsHooks: true, repoPattern: { workflow: "none" }, gstack: null, lock: {}, hasClaudeSkillsDir: false, hasOnlyManagedSkills: true, hasClaudeCommandsDir: false, hasClaudeHooksDir: false, hasClaudeScriptsDir: false, hasClaudeRulesDir: false, hasOnlyEccRulesDir: true, hasClaudeEccRulesDir: false, hasManagedEccRules: false, hasManagedEccAgents: false, hasClaudeAgentsDir: false });

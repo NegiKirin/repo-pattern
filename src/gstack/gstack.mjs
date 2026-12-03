@@ -586,7 +586,8 @@ export async function validateProjectGstack(target) {
   const upstreamManifest = await readJson(path.join(statePath, GSTACK_UPSTREAM_MANIFEST), null);
   if (upstreamManifest?.owner === GSTACK_UPSTREAM_OWNER) {
     const checkoutValid = await isValidGstackCheckout(checkout);
-    const manifestErrors = checkoutValid ? await verifyUpstreamManifest(target, upstreamManifest) : ["gstack upstream checkout is invalid"];
+    const documentDiagnostics = [];
+    const manifestErrors = checkoutValid ? await verifyUpstreamManifest(target, upstreamManifest, documentDiagnostics) : (documentDiagnostics.push({ id: "gstack.upstream.checkout" }), ["gstack upstream checkout is invalid"]);
     let state = {};
     try {
       await assertNoSymlinkPath(target, path.relative(target, checkout));
@@ -594,16 +595,17 @@ export async function validateProjectGstack(target) {
       await assertNoSymlinkPath(target, path.relative(target, path.join(statePath, "state.json")));
       state = await readJson(path.join(statePath, "state.json"), {});
       if (state?.installOwner !== GSTACK_UPSTREAM_OWNER || state.checkout !== path.relative(target, checkout) || state.manifest !== GSTACK_UPSTREAM_MANIFEST) throw new Error("invalid upstream installation state");
-    } catch { manifestErrors.push("invalid upstream installation state"); }
+    } catch { documentDiagnostics.push({ id: "gstack.upstream.state" }); manifestErrors.push("invalid upstream installation state"); }
     const documents = await readJson(path.join(statePath, GSTACK_DOCUMENT_MANIFEST), null);
-    if (checkoutValid && documents) manifestErrors.push(...await verifyGstackDocuments(checkout, documents));
-    if (!documents) manifestErrors.push("documents.json: missing upstream document integrity record");
+    if (checkoutValid && documents) manifestErrors.push(...await verifyGstackDocuments(checkout, documents, documentDiagnostics));
+    if (!documents) { documentDiagnostics.push({ id: "gstack.documents.manifest" }); manifestErrors.push("documents.json: missing upstream document integrity record"); }
     const runtime = checkoutValid ? await validateGstackRuntime(checkout, { browserSkipped: state?.browserSkipped === true }) : { runtimeValid: false, browserStatus: "missing", runtimeChecks: [] };
-    return { checkout, statePath, checkoutValid, stateValid: manifestErrors.length === 0, wrappers: [...new Set((Array.isArray(upstreamManifest.entries) ? upstreamManifest.entries : []).map((entry) => entry?.root).filter((root) => typeof root === "string"))], wrappersValid: manifestErrors.length === 0, assets: [], assetsValid: manifestErrors.length === 0, sidecars: [], sidecarsValid: manifestErrors.length === 0, documentsValid: manifestErrors.length === 0, documentErrors: manifestErrors, documentWarnings: [], ...runtime };
+    return { checkout, statePath, checkoutValid, stateValid: manifestErrors.length === 0, wrappers: [...new Set((Array.isArray(upstreamManifest.entries) ? upstreamManifest.entries : []).map((entry) => entry?.root).filter((root) => typeof root === "string"))], wrappersValid: manifestErrors.length === 0, assets: [], assetsValid: manifestErrors.length === 0, sidecars: [], sidecarsValid: manifestErrors.length === 0, documentsValid: manifestErrors.length === 0, documentErrors: manifestErrors, documentDiagnostics, documentWarnings: [], ...runtime };
   }
   const checkoutValid = await isValidGstackCheckout(checkout);
   const manifestErrors = ["gstack upstream manifest is missing or invalid"];
+  const documentDiagnostics = [{ id: "gstack.upstream.manifest" }];
   const state = await readJson(path.join(statePath, "state.json"), {});
   const runtime = { runtimeValid: false, browserStatus: "missing", runtimeChecks: [] };
-  return { checkout, statePath, checkoutValid, stateValid: false, wrappers: [], wrappersValid: false, assets: [], assetsValid: false, sidecars: [], sidecarsValid: false, documentsValid: false, documentErrors: manifestErrors, documentWarnings: [], ...runtime };
+  return { checkout, statePath, checkoutValid, stateValid: false, wrappers: [], wrappersValid: false, assets: [], assetsValid: false, sidecars: [], sidecarsValid: false, documentsValid: false, documentErrors: manifestErrors, documentDiagnostics, documentWarnings: [], ...runtime };
 }
