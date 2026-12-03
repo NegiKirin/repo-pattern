@@ -1,4 +1,5 @@
 import { printBox, style } from "./prompt.mjs";
+import { buildAuditFindings } from "../audit.mjs";
 
 const GROUPS = ["Workspace", "Settings & MCP", "ECC", "gstack"];
 
@@ -55,30 +56,7 @@ export function printDoctor(report) {
 export function printAudit(audit) {
   const warning = style("error", "⚠");
   const rows = [`Target  ${safeText(audit.target)}`, `State   ${safeText(audit.state)}`];
-  const needsSetup = audit.state !== "EMPTY";
-  const issues = [
-    [needsSetup && !audit.hasClaudeDir, ".claude missing"],
-    [needsSetup && !audit.hasMcpJson, ".mcp.json missing"],
-    [needsSetup && !audit.hasRepoPatternJson, ".repo-pattern/.repo-pattern.json missing"],
-    [audit.hasHardcodedMcpPath, "hardcoded machine path in .mcp.json"],
-    [audit.hasSettingsLocalTracked, ".claude/settings.local.json tracked"],
-    [audit.hasSettingsHooks && audit.repoPattern?.workflow !== "gstack" && audit.repoPattern?.workflow !== "ecc-gstack", ".claude/settings.json hooks not empty"],
-    [audit.gstack && !audit.gstack.checkoutValid, "project-local gstack checkout is missing or invalid"],
-    [audit.gstack && !audit.gstack.stateValid, "project-local gstack state is missing"],
-    [audit.gstack && !audit.gstack.wrappersValid, "project-local gstack wrappers have drifted"],
-    [audit.gstack && !audit.gstack.assetsValid, "project-local gstack workflow assets have drifted"],
-    [audit.gstack && !audit.gstack.sidecarsValid, "project-local gstack review sidecars have drifted"],
-    [audit.lock?.gstack?.status === "failed", "project-local gstack bootstrap failed"],
-    [audit.repoPattern?.runtime?.localSkills === true && !audit.hasOnlyManagedSkills, ".claude/skills does not match managed optional skills"],
-    [audit.hasClaudeSkillsDir && !audit.hasOnlyManagedSkills, ".claude/skills contains unmanaged entries"],
-    [audit.hasClaudeCommandsDir, ".claude/commands present"],
-    [audit.hasClaudeHooksDir, ".claude/hooks present"],
-    [audit.hasClaudeScriptsDir, ".claude/scripts present"],
-    [audit.hasClaudeRulesDir && !audit.hasOnlyEccRulesDir, "non-ECC .claude/rules present"],
-    [audit.hasClaudeEccRulesDir && !audit.hasManagedEccRules, ".claude/rules/ecc is not repo-pattern-managed"],
-    [audit.hasManagedEccAgents && !audit.hasClaudeAgentsDir, ".claude/agents is missing for repo-pattern-managed ECC agents"],
-    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents, ".claude/agents is not repo-pattern-managed"]
-  ].filter(([bad]) => bad);
-  if (issues.length > 0) rows.push("", ...issues.map(([, message]) => `${warning} ${message}`));
+  const findings = audit.findings ?? buildAuditFindings(audit);
+  if (findings.length > 0) rows.push("", ...findings.map(({ message }) => `${warning} ${safeText(message)}`));
   printBox("Audit", rows);
 }
