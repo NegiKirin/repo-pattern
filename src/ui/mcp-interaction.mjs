@@ -1,12 +1,11 @@
 import path from "node:path";
-import { askPassword, askText, isInteractive } from "./prompt.mjs";
 
 const PLACEHOLDER_RE = /^\$\{([A-Z0-9_]+)(?::-(.*))?\}$/;
 const SECRET_RE = /(API_KEY|TOKEN|SECRET|PASSWORD)$/;
 const PATH_RE = /(PROJECT_DIR|_DIR|_PATH)$/;
 const context7Key = "CONTEXT7_API_KEY";
 const tavilyKey = "TAVILY_API_KEY";
-const SECRET_HELP_URLS = {
+export const SECRET_HELP_URLS = {
   [context7Key]: "https://context7.com/dashboard",
   [tavilyKey]: "https://app.tavily.com/home"
 };
@@ -83,7 +82,9 @@ export async function collectMcpValues(mcpServers, { yes = false, values = {} } 
     if (validation !== true) throw new Error(`${input.label}: ${validation}`);
   }
 
-  if (yes || !isInteractive()) return nextValues;
+  if (yes) return nextValues;
+  const { askPassword, askText, isInteractive } = await import("./prompt.mjs");
+  if (!isInteractive()) return nextValues;
 
   for (const input of inputs) {
     if (nextValues[input.name]) continue;

@@ -1,7 +1,10 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
 
+// ponytail: reuse c8's merger; declare a direct dependency if c8 stops supplying it.
+const { mergeScriptCovs } = createRequire(import.meta.resolve("c8"))("@bcoe/v8-coverage");
 const DEFAULT_MINIMUM = 80;
 
 function sourcePath(url) {
@@ -16,8 +19,7 @@ function isScopedFile(file, projectRoot) {
 function rangesFor(functions, select) {
   const ranges = new Map();
   for (const entry of functions) {
-    const root = entry.ranges[0];
-    for (const range of entry.ranges.filter((range, index) => select(range, root, index))) {
+    for (const range of entry.ranges.filter((range, index) => select(range, entry, index))) {
       const key = `${range.startOffset}:${range.endOffset}`;
       ranges.set(key, Math.max(ranges.get(key) || 0, range.count));
     }
@@ -78,7 +80,7 @@ export async function summarizeEccCoverage({ coverageDirectory, projectRoot }) {
       const file = sourcePath(script.url);
       if (file && isScopedFile(file, projectRoot)) {
         const existing = scripts.get(file) || [];
-        existing.push(...script.functions);
+        existing.push(script);
         scripts.set(file, existing);
       }
     }
@@ -87,7 +89,8 @@ export async function summarizeEccCoverage({ coverageDirectory, projectRoot }) {
   const missing = (await scopedFiles(projectRoot)).filter((file) => !scripts.has(file));
   if (missing.length) throw new Error(`ECC coverage failed: missing V8 report for ${missing.map((file) => path.relative(projectRoot, file)).join(", ")}.`);
   const files = [];
-  for (const [file, functions] of scripts) {
+  for (const [file, reports] of scripts) {
+    const { functions } = mergeScriptCovs(reports);
     const source = await fs.readFile(file, "utf8");
     files.push({
       file: path.relative(projectRoot, file).split(path.sep).join("/"),

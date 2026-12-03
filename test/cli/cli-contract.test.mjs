@@ -16,6 +16,25 @@ function runCli(args) {
   return spawnSync(process.execPath, [cliPath, ...args], { cwd: repoRoot });
 }
 
+function runCliWithoutUi(args) {
+  const loader = `data:text/javascript,${encodeURIComponent(`import { register } from "node:module";
+import { pathToFileURL } from "node:url";
+register(${JSON.stringify(`data:text/javascript,${encodeURIComponent(`export function resolve(specifier, context, nextResolve) {
+  if (specifier.includes("/ui/prompt") || specifier.includes("/ui/reports") || specifier.includes("/ui/setup-interaction") || specifier.includes("/ui/progress") || specifier === "react" || specifier.startsWith("ink")) throw new Error("UI import: " + specifier);
+  return nextResolve(specifier, context);
+}
+`)}`)}, pathToFileURL("./").href);
+`)}`;
+  return spawnSync(process.execPath, ["--import", loader, cliPath, ...args], { cwd: repoRoot });
+}
+
+test("help and version do not load the UI", () => {
+  for (const args of [["--help"], ["--version"]]) {
+    const result = runCliWithoutUi(args);
+    assert.equal(result.status, 0, result.stderr.toString());
+  }
+});
+
 function normalizeDryRun(output, target, sourceRoot) {
   const wrappedTarget = new RegExp([...target].map((character) => character.replace(/[\\^$.*+?()[\]{}|]/g, "\\$&")).join("\\s*"), "g");
   return output.replace(wrappedTarget, baselineTarget).replaceAll(sourceRoot, "<repo-root>");
@@ -88,6 +107,20 @@ test("noninteractive dry-run reports a preview without writing", async () => {
   }
 });
 
+test("cleanup and rules dry-runs dispatch without writing", async () => {
+  const target = await mkdtemp(path.join(os.tmpdir(), "repo-pattern-cli-dispatch-"));
+  try {
+    for (const [command, expected] of [["cleanup", /Cleanup complete\./], ["rules", /Selected ECC rules/]]) {
+      const result = runCli([command, "--target", target, "--dry-run", "--yes"]);
+      assert.equal(result.status, 0, result.stderr.toString());
+      assert.match(result.stdout.toString(), expected);
+      assert.deepEqual(await fs.readdir(target), []);
+    }
+  } finally {
+    await rm(target, { recursive: true, force: true });
+  }
+});
+
 test("conflicting setup flags fail with a diagnostic and no stdout", async () => {
   // protects=force-and-migrate rejection status, diagnostic, and stream ownership; fails_when=conflicting flags succeed, emit stdout, or omit an actionable error; no_claim=incidental whitespace or exact historical baseline bytes.
   const result = runCli(["setup", "--force", "--migrate"]);
@@ -114,6 +147,39 @@ test("CLI option validation preserves errors and exit codes", () => {
     assert.equal(result.status, 2);
     assert.match(result.stderr.toString(), expected);
     assert.equal(result.stdout.length, 0);
+  }
+});
+
+test("CLI defaults, option help, and verbose restrictions preserve streams", () => {
+  for (const args of [[], ["-h"], ["doctor", "--help"]]) {
+    const result = runCli(args);
+    assert.equal(result.status, 0, result.stderr.toString());
+    assert.match(result.stdout.toString(), /Usage:/);
+    assert.equal(result.stderr.length, 0);
+  }
+  for (const args of [["setup", "--verbose"], ["setup", "--target", "--yes"], ["setup", "--with-skills"]]) {
+    const result = runCli(args);
+    assert.equal(result.status, 2);
+    assert.equal(result.stdout.length, 0);
+    assert.match(result.stderr.toString(), /only supported by doctor|Missing value/);
+  }
+});
+
+test("CLI rejects upgrading an unmanaged target and exposes stacks only in debug mode", async () => {
+  const target = await mkdtemp(path.join(os.tmpdir(), "repo-pattern-upgrade-reject-"));
+  try {
+    for (const debug of ["", "1"]) {
+      const result = spawnSync(process.execPath, [cliPath, "upgrade-gstack", "--target", target], {
+        cwd: repoRoot, env: { ...process.env, DEBUG: debug }, encoding: "utf8"
+      });
+      assert.equal(result.status, 1);
+      assert.equal(result.stdout, "");
+      assert.match(result.stderr, /ERROR: A repo-pattern-managed gstack installation is required/);
+      assert.equal(/at main/.test(result.stderr), Boolean(debug));
+      assert.deepEqual(await fs.readdir(target), []);
+    }
+  } finally {
+    await rm(target, { recursive: true, force: true });
   }
 });
 

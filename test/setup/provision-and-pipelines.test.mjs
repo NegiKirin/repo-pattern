@@ -30,26 +30,83 @@ test("provision and pipeline contracts preserve rollback and output semantics", 
   await runProvisionAndPipelineChecks();
 });
 
+async function installLocalGstackFixture(target) {
+  const checkout = path.join(target, ".claude", "skills", "gstack");
+  await fs.mkdir(path.join(checkout, "hosts", "claude", "hooks"), { recursive: true });
+  await installGstackUpstreamSetupFixture(checkout);
+  await installGstackSafetyFixture(checkout);
+  await fs.writeFile(path.join(checkout, "SKILL.md"), "Project-local gstack", "utf8");
+  await fs.mkdir(path.join(checkout, "review"), { recursive: true });
+  await fs.writeFile(path.join(checkout, "review", "SKILL.md"), "Review", "utf8");
+  for (const sidecar of GSTACK_REVIEW_SIDECARS) {
+    await fs.mkdir(path.dirname(path.join(checkout, sidecar)), { recursive: true });
+    await fs.writeFile(path.join(checkout, sidecar), `Fixture ${sidecar}`, "utf8");
+  }
+  for (const hook of ["question-log-hook", "question-preference-hook"]) {
+    await fs.writeFile(path.join(checkout, "hosts", "claude", "hooks", hook), "#!/bin/sh\n", { mode: 0o755 });
+  }
+  assert.equal(spawnSync("git", ["init"], { cwd: checkout, stdio: "ignore" }).status, 0);
+  commitGstackFixture(checkout);
+  return checkout;
+}
+
 test("full setup installs the Agent sanitizer for every pipeline and dry-run stays inert", async () => {
   // protects=full setup sanitizer installation across pipelines and dry-run safety; fails_when=any pipeline omits the script/canonical hook or dry-run mutates files; no_claim=does not prove live provider dispatch
-  for (const setupPipeline of ["ecc", "gstack", "both", "none"]) {
-    const target = await fs.mkdtemp(path.join(os.tmpdir(), `repo-pattern-${setupPipeline}-hook-`));
-    try {
-      await provisionProject({ sourceRoot: repoRoot, target, setupPipeline, dryRun: false, mcpServers: [] });
-      const settings = JSON.parse(await fs.readFile(path.join(target, ".claude", "settings.json"), "utf8"));
-      assert.equal(settings.hooks.PreToolUse.filter((entry) => entry._repo_pattern_source === "agent-input-sanitization").length, 1);
-      assert.equal(await fs.readFile(path.join(target, ".claude", "hooks", "sanitize-agent-input.mjs"), "utf8"), await fs.readFile(path.join(repoRoot, ".claude.example", "hooks", "sanitize-agent-input.mjs"), "utf8"));
-    } finally {
-      await fs.rm(target, { recursive: true, force: true });
-    }
-  }
-  const dryRunTarget = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hook-dry-run-"));
+  const home = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hook-home-"));
+  const previousHome = process.env.HOME;
+  const previousConfig = process.env.CLAUDE_CONFIG_DIR;
+  const previousSkipPlaywright = process.env.GSTACK_SKIP_PLAYWRIGHT;
+  process.env.HOME = home;
+  process.env.CLAUDE_CONFIG_DIR = path.join(home, ".claude");
+  process.env.GSTACK_SKIP_PLAYWRIGHT = "1";
   try {
-    await provisionProject({ sourceRoot: repoRoot, target: dryRunTarget, setupPipeline: "none", dryRun: true, mcpServers: [] });
-    await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "settings.json")));
-    await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "hooks", "sanitize-agent-input.mjs")));
+    for (const setupPipeline of ["ecc", "gstack", "both", "none"]) {
+      const target = await fs.mkdtemp(path.join(os.tmpdir(), `repo-pattern-${setupPipeline}-hook-`));
+      try {
+        const usesGstack = setupPipeline === "gstack" || setupPipeline === "both";
+        if (usesGstack) await installLocalGstackFixture(target);
+        const resolveGstack = usesGstack ? (resolverOptions) => resolveGstackCheckout({
+          ...resolverOptions,
+          expectedCommit: null,
+          globalCheckout: path.join(target, "absent-global-checkout"),
+          clone: async () => { throw new Error("Unexpected live gstack clone"); }
+        }) : null;
+        await provisionProject({
+          sourceRoot: repoRoot,
+          target,
+          setupPipeline,
+          dryRun: false,
+          migrate: true,
+          mcpServers: [],
+          ...(resolveGstack ? { resolveGstackCheckout: resolveGstack } : {})
+        });
+        const settings = JSON.parse(await fs.readFile(path.join(target, ".claude", "settings.json"), "utf8"));
+        assert.equal(settings.hooks.PreToolUse.filter((entry) => entry._repo_pattern_source === "agent-input-sanitization").length, 1);
+        assert.equal(await fs.readFile(path.join(target, ".claude", "hooks", "sanitize-agent-input.mjs"), "utf8"), await fs.readFile(path.join(repoRoot, ".claude.example", "hooks", "sanitize-agent-input.mjs"), "utf8"));
+        if (setupPipeline === "gstack" || setupPipeline === "both") {
+          const lock = JSON.parse(await fs.readFile(path.join(target, ".repo-pattern", ".repo-pattern.lock.json"), "utf8"));
+          assert.equal(lock.gstack.status, "installed");
+        }
+      } finally {
+        await fs.rm(target, { recursive: true, force: true });
+      }
+    }
+    const dryRunTarget = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hook-dry-run-"));
+    try {
+      await provisionProject({ sourceRoot: repoRoot, target: dryRunTarget, setupPipeline: "none", dryRun: true, mcpServers: [] });
+      await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "settings.json")));
+      await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "hooks", "sanitize-agent-input.mjs")));
+    } finally {
+      await fs.rm(dryRunTarget, { recursive: true, force: true });
+    }
   } finally {
-    await fs.rm(dryRunTarget, { recursive: true, force: true });
+    if (previousHome === undefined) delete process.env.HOME;
+    else process.env.HOME = previousHome;
+    if (previousConfig === undefined) delete process.env.CLAUDE_CONFIG_DIR;
+    else process.env.CLAUDE_CONFIG_DIR = previousConfig;
+    if (previousSkipPlaywright === undefined) delete process.env.GSTACK_SKIP_PLAYWRIGHT;
+    else process.env.GSTACK_SKIP_PLAYWRIGHT = previousSkipPlaywright;
+    await fs.rm(home, { recursive: true, force: true });
   }
 });
 
@@ -334,22 +391,7 @@ const bothProvisionTarget = await fs.mkdtemp(path.join(os.tmpdir(), "repo-patter
 console.log = () => {};
 try {
   process.env.REPO_PATTERN_ECC_SETUP_CMD = "true";
-  const gstackCheckout = path.join(bothProvisionTarget, ".claude", "skills", "gstack");
-  await fs.mkdir(path.join(gstackCheckout, "hosts", "claude", "hooks"), { recursive: true });
-  await installGstackUpstreamSetupFixture(gstackCheckout);
-  await installGstackSafetyFixture(gstackCheckout);
-  await fs.writeFile(path.join(gstackCheckout, "SKILL.md"), "Project-local gstack", "utf8");
-  await fs.mkdir(path.join(gstackCheckout, "review"), { recursive: true });
-  await fs.writeFile(path.join(gstackCheckout, "review", "SKILL.md"), "Review", "utf8");
-  for (const sidecar of GSTACK_REVIEW_SIDECARS) {
-    await fs.mkdir(path.dirname(path.join(gstackCheckout, sidecar)), { recursive: true });
-    await fs.writeFile(path.join(gstackCheckout, sidecar), `Fixture ${sidecar}`, "utf8");
-  }
-  for (const hook of ["question-log-hook", "question-preference-hook"]) {
-    await fs.writeFile(path.join(gstackCheckout, "hosts", "claude", "hooks", hook), "#!/bin/sh\n", { mode: 0o755 });
-  }
-  spawnSync("git", ["init"], { cwd: gstackCheckout, stdio: "ignore" });
-  commitGstackFixture(gstackCheckout);
+  await installLocalGstackFixture(bothProvisionTarget);
   await fs.mkdir(path.join(bothProvisionTarget, ".repo-pattern"), { recursive: true });
   await fs.writeFile(path.join(bothProvisionTarget, ".repo-pattern", ".repo-pattern.json"), JSON.stringify({
     workflow: "gstack",

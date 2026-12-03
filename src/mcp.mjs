@@ -1,14 +1,9 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { appendGitignoreLine, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, readRepoLock, repoLockPath, writeJson, writePrivateJson } from "./shared/fs-utils.mjs";
-import { collectMcpValues, mcpInputFields, mcpSecretPrompt, parseMcpPlaceholder as parsePlaceholder } from "./ui/mcp-interaction.mjs";
-import { printBox, printSummary, style } from "./ui/prompt.mjs";
-export { collectMcpValues, mcpInputFields, mcpSecretPrompt, validateRelativeMcpPath } from "./ui/mcp-interaction.mjs";
+import { collectMcpValues, mcpInputFields, mcpSecretPrompt, parseMcpPlaceholder as parsePlaceholder, SECRET_HELP_URLS } from "./ui/mcp-interaction.mjs";
+export { collectMcpValues, mcpInputFields, mcpSecretPrompt, validateRelativeMcpPath, SECRET_HELP_URLS } from "./ui/mcp-interaction.mjs";
 
-const SECRET_HELP_URLS = {
-  CONTEXT7_API_KEY: "https://context7.com/dashboard",
-  TAVILY_API_KEY: "https://app.tavily.com/home"
-};
 const PERSISTED_MCP_VALUES = new Set(Object.keys(SECRET_HELP_URLS));
 
 export function persistedMcpValues(values = {}) {
@@ -78,7 +73,7 @@ function warnMissingMcpValues(mcpServers, values, { silent = false, output = nul
   const missing = missingRequiredInputs(mcpInputFields(mcpServers), { ...process.env, ...values });
   if (missing.length === 0) return [];
   const names = missing.map((input) => input.name);
-  if (!silent) (output?.warn || console.warn)(style("info", `MCP values missing: ${names.join(", ")}. Export env vars or edit .mcp.json before using those servers.`));
+  if (!silent) (output?.warn || console.warn)(`MCP values missing: ${names.join(", ")}. Export env vars or edit .mcp.json before using those servers.`);
   return names;
 }
 
@@ -152,7 +147,7 @@ export async function generateMcp({ sourceRoot, target, mcpServers: selectedServ
   }
 
   const missingValues = warnMissingMcpValues(mcpServers, values, { silent, output });
-  if (!silent) (output?.summary || printSummary)("MCP generated", [
+  if (!silent) (output?.summary || (await import("./ui/prompt.mjs")).printSummary)("MCP generated", [
     ["Enabled servers", Object.keys(mcpServers).join(", ")],
     ["Claude enabled", enabledServers.join(", ")]
   ], { progress });

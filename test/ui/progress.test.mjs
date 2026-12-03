@@ -154,3 +154,97 @@ export async function runProgressChecks() {
   assert.equal(reportFirstOperation.state.detail, "authoritative");
   assert.equal(reportFirstOperation.state.completed, true);
 }
+
+test("durable progress handles zero totals, skips, unknown IDs, and terminal duplicates", () => {
+  const lines = [];
+  const progress = createSetupProgress([
+    { id: "zero", label: "Zero", totalUnits: 0, weight: 1 },
+    { id: "skipped", label: "Skipped", totalUnits: 4, weight: 1 }
+  ], { write: (line) => lines.push(line) });
+
+  assert.equal(progress.skipOperation("unknown"), undefined);
+  progress.skipOperation("skipped");
+  const skipped = progress.operations.get("skipped");
+  assert.equal(skipped.skipped, true);
+  assert.equal(skipped.percent, 100);
+  progress.skipOperation("skipped");
+
+  const operation = progress.beginOperation({ id: "zero", label: "Zero", totalUnits: 0 });
+  operation.update({ completedUnits: 3, detail: "zero total" });
+  operation.complete({ detail: "done" });
+  operation.complete({ detail: "stale" });
+  operation.fail({ detail: "late failure" });
+
+  assert.equal(operation.percent, 100);
+  assert.equal(operation.state.completed, true);
+  assert.equal(operation.state.detail, "done");
+  assert.deepEqual(lines, [
+    "Setup 0% · preparing resources",
+    "Skipped 100% · skipped",
+    "Setup 25% · preparing resources",
+    "Setup 50% · preparing resources",
+    "Zero 0%",
+    "Zero 100% · done",
+    "Setup 99% · Zero",
+    "Setup 99% · Zero"
+  ]);
+});
+
+test("interactive progress manages groups and ignores unknown or terminal operations", () => {
+  const views = [];
+  const progress = createSetupProgress([
+    { id: "skill-copy-one", label: "Copy skill", totalUnits: 2 },
+    { id: "skill-copy-two", label: "Skip skill", totalUnits: 2 },
+    { id: "setup-task", label: "Setup task", totalUnits: 1 }
+  ], { interactive: true, ansi: true, hasExtendedSkills: true, renderProgress: (view) => views.push(view) });
+
+  progress.beginGroup("components");
+  progress.beginGroup("unknown");
+  const skill = progress.beginOperation({ id: "skill-copy-one", label: "Copy skill", totalUnits: 2 });
+  skill.update({ completedUnits: 1 });
+  skill.complete();
+  skill.complete();
+  progress.skipOperation("unknown");
+  progress.skipOperation("skill-copy-two");
+  progress.skipOperation("skill-copy-one");
+  progress.completeGroup("skills");
+  progress.completeGroup("skills");
+
+  const setup = progress.beginOperation({ id: "setup-task", label: "Setup task", totalUnits: 0 });
+  setup.complete();
+  progress.complete({ detail: "all done", summary: [["Count", "2"]] });
+
+  assert.ok(views.length > 0);
+  const finalView = views.at(-1);
+  assert.equal(finalView.props.summary[0][0], "Count");
+  assert.equal(finalView.props.summary[0][1], "2");
+  assert.equal(finalView.props.groups.every((group) => group.stopped), true);
+});
+
+test("interactive group failure stops managed groups and preserves terminal state", () => {
+  const views = [];
+  const progress = createSetupProgress(
+    [{ id: "ecc-cache", label: "Cache", totalUnits: 1 }],
+    { interactive: true, ansi: true, renderProgress: (view) => views.push(view) }
+  );
+
+  progress.beginGroup("components");
+  progress.failGroup("components", "cache");
+  progress.failGroup("components", "late");
+  progress.fail();
+  progress.fail();
+
+  const finalView = views.at(-1);
+  const components = finalView.props.groups.find((group) => group.id === "components");
+  const setup = finalView.props.groups.find((group) => group.id === "setup");
+  assert.deepEqual({ stopped: components.stopped, failed: components.failed, detail: components.detail }, {
+    stopped: true,
+    failed: true,
+    detail: "cache failed"
+  });
+  assert.deepEqual({ stopped: setup.stopped, failed: setup.failed, detail: setup.detail }, {
+    stopped: true,
+    failed: true,
+    detail: "failed"
+  });
+});
