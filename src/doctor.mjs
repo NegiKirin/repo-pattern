@@ -131,7 +131,7 @@ async function assertNoDoctorLockSymlink(target) {
   }
 }
 
-export async function doctorProject(target, { updateLock = false, dryRun = false, silent = false, verbose = false, output = null } = {}) {
+async function collectDoctorReport(target, verbose) {
   await assertNoDoctorLockSymlink(target);
   const audit = await auditProject(target);
   const checks = [];
@@ -151,7 +151,6 @@ export async function doctorProject(target, { updateLock = false, dryRun = false
     checks.push({ ok: Boolean(condition), label, silent: Boolean(condition && silentPass), group, reason: checkReason });
   };
 
-  const lockPath = repoLockPath(target);
   const lock = await readRepoLock(target, {});
   const allowSourceSkills = audit.repoPattern?.mode === "template";
   const managedSkills = audit.repoPattern?.runtime?.localSkills === true && Array.isArray(audit.repoPattern?.optionalSkills) && audit.hasOnlyManagedSkills;
@@ -208,12 +207,21 @@ export async function doctorProject(target, { updateLock = false, dryRun = false
     infoRows.push("/plugin install ecc@ecc");
   }
 
-  if (updateLock) await updateDoctorLock(target, lockPath, lock, dryRun);
+  return { report: { target, setupPipeline, checks, infoRows, verbose }, lock };
+}
 
-  const report = { target, setupPipeline, checks, infoRows, verbose };
+// Failed checks are data; operational errors still reject.
+export async function inspectDoctorProject(target, { verbose = false } = {}) {
+  const { report } = await collectDoctorReport(target, verbose);
+  return report;
+}
+
+export async function doctorProject(target, { updateLock = false, dryRun = false, silent = false, verbose = false, output = null } = {}) {
+  const { report, lock } = await collectDoctorReport(target, verbose);
+  if (updateLock) await updateDoctorLock(target, repoLockPath(target), lock, dryRun);
   if (!silent) (output?.doctor || printDoctor)(report);
 
-  const failures = checks.filter((row) => !row.ok);
+  const failures = report.checks.filter((row) => !row.ok);
   if (failures.length > 0) {
     throw new Error(`Doctor failed with ${failures.length} failure(s).`);
   }
