@@ -1,5 +1,30 @@
 # Changelog
 
+## [1.2.9] - 2026-12-03
+
+### Added
+
+- Select Matt Pocock's Skills independently alongside ECC and gstack in the setup wizard, or opt in with `--with-matt-pocock-skills`.
+- Configure the project-local Matt Pocock plugin and marketplace without downloading or installing the plugin, running its setup skill, or changing global configuration.
+- Cover setup progress failure propagation, terminal-state preservation, and all eight ECC/gstack/Matt workflow combinations.
+
+### Fixed
+
+- Preserve Matt Pocock Skills selections across setup retries while allowing explicit CLI opt-in to override a saved disabled choice.
+- Synchronize workflow keyboard tests with React render and input subscription effects instead of fixed delays, preserving selection assertions and renderer cleanup.
+
+### Removed
+
+- Remove obsolete commit-message hook and Agent input sanitization planning documents.
+
+## [1.2.8] - 2026-12-01
+
+### Fixed
+
+- Run managed commit-message hooks correctly in ESM projects using a shell launcher and an explicit `.mjs` payload.
+- Automatically upgrade intact, verified repo-pattern v1 hooks during setup without the legacy warning.
+- Preserve original hook bytes, permissions, exit status, and safe failure handling; modified or unverified installations remain conflicts.
+
 ## [1.2.7] - 2026-11-26
 
 ### Added
