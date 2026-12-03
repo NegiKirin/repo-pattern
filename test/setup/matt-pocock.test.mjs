@@ -31,18 +31,29 @@ test("Ink workflow keyboard covers all eight independent combinations", async ()
   for (const [ecc, gstack, matt] of [[false, false, false], [true, false, false], [false, true, false], [true, true, false], [false, false, true], [true, false, true], [false, true, true], [true, true, true]]) {
     const selected = [ecc, gstack, matt].flatMap((enabled, index) => enabled ? [index] : []);
     const renderer = render(React.createElement(SetupWizard, { initialState: initial, data, initialPageId: "pipeline", done: () => {} }));
-    await wait();
-    let cursor = 0;
-    for (const index of selected) {
-      for (let i = 0; i < (index - cursor + 3) % 3; i++) { renderer.stdin.write("\u001b[B"); await wait(); }
-      renderer.stdin.write(" "); await wait();
-      cursor = index;
-    }
-    const frame = renderer.lastFrame();
-    assert.equal(frame.includes("◉ ECC"), ecc);
-    assert.equal(frame.includes("◉ gstack"), gstack);
-    assert.equal(frame.includes("◉ Matt Pocock's Skills"), matt);
-    renderer.unmount();
+    const labels = ["ECC", "gstack", "Matt Pocock's Skills"];
+    const waitForFrame = async (text) => {
+      const deadline = Date.now() + 2000;
+      while (!renderer.lastFrame()?.includes(text) && Date.now() < deadline) await wait();
+      assert.ok(renderer.lastFrame()?.includes(text), `Expected ${text} in frame:\n${renderer.lastFrame()}`);
+    };
+    try {
+      await waitForFrame("› ○ ECC");
+      let cursor = 0;
+      for (const index of selected) {
+        while (cursor !== index) {
+          renderer.stdin.write("\u001b[B");
+          cursor = (cursor + 1) % 3;
+          await waitForFrame(`› ○ ${labels[cursor]}`);
+        }
+        renderer.stdin.write(" ");
+        await waitForFrame(`› ◉ ${labels[index]}`);
+      }
+      const frame = renderer.lastFrame();
+      assert.equal(frame.includes("◉ ECC"), ecc);
+      assert.equal(frame.includes("◉ gstack"), gstack);
+      assert.equal(frame.includes("◉ Matt Pocock's Skills"), matt);
+    } finally { renderer.unmount(); }
   }
 });
 
