@@ -28,32 +28,36 @@ function wait() { return new Promise((resolve) => setTimeout(resolve, 10)); }
 
 test("Ink workflow keyboard covers all eight independent combinations", async () => {
   // protects=all eight keyboard-selectable ECC/gstack/Matt combinations; fails_when=Matt cannot be toggled independently or selected labels do not match the requested combination; no_claim=final wizard state after later pages or provision side effects.
-  for (const [ecc, gstack, matt] of [[false, false, false], [true, false, false], [false, true, false], [true, true, false], [false, false, true], [true, false, true], [false, true, true], [true, true, true]]) {
-    const selected = [ecc, gstack, matt].flatMap((enabled, index) => enabled ? [index] : []);
-    const renderer = render(React.createElement(SetupWizard, { initialState: initial, data, initialPageId: "pipeline", done: () => {} }));
-    const labels = ["ECC", "gstack", "Matt Pocock's Skills"];
-    const waitForFrame = async (text) => {
-      const deadline = Date.now() + 2000;
-      while (!renderer.lastFrame()?.includes(text) && Date.now() < deadline) await wait();
-      assert.ok(renderer.lastFrame()?.includes(text), `Expected ${text} in frame:\n${renderer.lastFrame()}`);
-    };
-    try {
-      await waitForFrame("› ○ ECC");
-      let cursor = 0;
-      for (const index of selected) {
-        while (cursor !== index) {
-          renderer.stdin.write("\u001b[B");
-          cursor = (cursor + 1) % 3;
-          await waitForFrame(`› ○ ${labels[cursor]}`);
+  const actEnvironment = Object.getOwnPropertyDescriptor(globalThis, "IS_REACT_ACT_ENVIRONMENT");
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    for (const [ecc, gstack, matt] of [[false, false, false], [true, false, false], [false, true, false], [true, true, false], [false, false, true], [true, false, true], [false, true, true], [true, true, true]]) {
+      const selected = [ecc, gstack, matt].flatMap((enabled, index) => enabled ? [index] : []);
+      let renderer;
+      const labels = ["ECC", "gstack", "Matt Pocock's Skills"];
+      const assertFrame = (text) => assert.ok(renderer.lastFrame()?.includes(text), `Expected ${text} in frame:\n${renderer.lastFrame()}`);
+      try {
+        await React.act(async () => { renderer = render(React.createElement(SetupWizard, { initialState: initial, data, initialPageId: "pipeline", done: () => {} })); });
+        assertFrame("› ○ ECC");
+        let cursor = 0;
+        for (const index of selected) {
+          while (cursor !== index) {
+            await React.act(async () => { renderer.stdin.write("\u001b[B"); });
+            cursor = (cursor + 1) % 3;
+            assertFrame(`› ○ ${labels[cursor]}`);
+          }
+          await React.act(async () => { renderer.stdin.write(" "); });
+          assertFrame(`› ◉ ${labels[index]}`);
         }
-        renderer.stdin.write(" ");
-        await waitForFrame(`› ◉ ${labels[index]}`);
-      }
-      const frame = renderer.lastFrame();
-      assert.equal(frame.includes("◉ ECC"), ecc);
-      assert.equal(frame.includes("◉ gstack"), gstack);
-      assert.equal(frame.includes("◉ Matt Pocock's Skills"), matt);
-    } finally { renderer.unmount(); }
+        const frame = renderer.lastFrame();
+        assert.equal(frame.includes("◉ ECC"), ecc);
+        assert.equal(frame.includes("◉ gstack"), gstack);
+        assert.equal(frame.includes("◉ Matt Pocock's Skills"), matt);
+      } finally { await React.act(async () => { renderer?.unmount(); }); }
+    }
+  } finally {
+    if (actEnvironment) Object.defineProperty(globalThis, "IS_REACT_ACT_ENVIRONMENT", actEnvironment);
+    else delete globalThis.IS_REACT_ACT_ENVIRONMENT;
   }
 });
 
