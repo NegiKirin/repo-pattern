@@ -5,7 +5,7 @@
   "effortLevel": "medium",
   "alwaysThinkingEnabled": true,
   "autoCompactEnabled": true,
-  "autoCompactWindow": 180000,
+  "autoCompactWindow": 230000,
   "preferredNotifChannel": "terminal_bell",
   "showTurnDuration": true,
   "spinnerTipsEnabled": true,
