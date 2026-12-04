@@ -61,6 +61,7 @@ for (const skill of ['autoplan','careful','freeze','guard']) {
   if (skill === 'autoplan') await fs.symlink(path.join(source,skill,'sections'),path.join(destination,'sections'));
 }
 await fs.writeFile(path.join(skills,'autoplan','upstream-owned.txt'),'published by upstream');
+if (await fs.access(path.join(source, 'runtime-invalid')).then(() => true, () => false)) await fs.rm(path.join(source, 'browse/dist/browse'));
 if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 'setup-fail')).then(() => true, () => false)) process.exit(9);
 `, { mode: 0o755 });
   assert.equal(spawnSync("git", ["init", "-q"], { cwd: checkout }).status, 0);
@@ -116,15 +117,41 @@ if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 
   assert.equal(call.skipAside, "1", "upstream aside discovery must be disabled");
   assert.equal(call.playwright, path.join(root, "supplied-playwright"));
   assert.equal(call.gstackChromium, path.join(root, "supplied-chromium"));
-  const persistedSettings = JSON.parse(await fs.readFile(path.join(target, ".claude/settings.json"), "utf8"));
+  const settingsFile = path.join(target, ".claude/settings.json");
+  const persistedSettings = JSON.parse(await fs.readFile(settingsFile, "utf8"));
+  // protects=custom browser path preservation and warning; fails_when=custom path is removed or warning is absent; no_claim=does not verify a browser at the custom path
   assert.equal(persistedSettings.env.PLAYWRIGHT_BROWSERS_PATH, path.join(root, "persisted-playwright"));
   assert.equal(persistedSettings.env.GSTACK_CHROMIUM_PATH, path.join(root, "persisted-chromium"));
+  assert.deepEqual(installed.warnings, ["Custom PLAYWRIGHT_BROWSERS_PATH remains configured; repo-pattern does not manage browser provisioning."]);
+  // protects=unrelated settings and GSTACK_CHROMIUM_PATH; fails_when=migration removes non-legacy values; no_claim=does not exercise Claude environment inheritance
+  await fs.writeFile(settingsFile, JSON.stringify({ ...persistedSettings, custom: true, hooks: { PostToolUse: [{ matcher: "keep" }] }, env: { ...persistedSettings.env, GSTACK_CHROMIUM_PATH: path.join(root, "persisted-chromium") } }));
+  const preserved = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
+  assert.equal(preserved.status, "installed", preserved.error);
+  const preservedSettings = JSON.parse(await fs.readFile(settingsFile, "utf8"));
+  assert.equal(preservedSettings.custom, true);
+  assert.equal(preservedSettings.hooks.PostToolUse[0].matcher, "keep");
+  assert.equal(preservedSettings.env.GSTACK_CHROMIUM_PATH, path.join(root, "persisted-chromium"));
+  // protects=exact target-runtime legacy migration; fails_when=the exact generated value remains; no_claim=does not remove inherited process environment
+  await fs.writeFile(settingsFile, JSON.stringify({ ...preservedSettings, env: { ...preservedSettings.env, PLAYWRIGHT_BROWSERS_PATH: path.join(target, ".repo-pattern-runtime", "chromium") } }));
+  const migratedTargetRuntime = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
+  assert.equal(migratedTargetRuntime.status, "installed", migratedTargetRuntime.error);
+  assert.equal(JSON.parse(await fs.readFile(settingsFile, "utf8")).env.PLAYWRIGHT_BROWSERS_PATH, undefined);
+  // protects=exact checkout-runtime legacy migration; fails_when=the second generated value remains; no_claim=does not match paths from another project
+  await fs.writeFile(settingsFile, JSON.stringify({ ...preservedSettings, env: { ...preservedSettings.env, PLAYWRIGHT_BROWSERS_PATH: path.join(target, ".claude", "skills", "gstack", ".repo-pattern-runtime", "chromium") } }));
+  const migratedCheckoutRuntime = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
+  assert.equal(migratedCheckoutRuntime.status, "installed", migratedCheckoutRuntime.error);
+  assert.equal(JSON.parse(await fs.readFile(settingsFile, "utf8")).env.PLAYWRIGHT_BROWSERS_PATH, undefined);
+  // protects=idempotent migration; fails_when=rerun changes absent browser settings or repeats a warning; no_claim=does not compare volatile install timestamps
+  const idempotent = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
+  assert.equal(idempotent.status, "installed", idempotent.error);
+  assert.deepEqual(idempotent.warnings, []);
   assert.notEqual(call.home, home, "upstream HOME must be isolated");
   assert(call.home.startsWith(`${target}${path.sep}`));
   const skill = await fs.readFile(path.join(target, ".claude/skills/autoplan/SKILL.md"), "utf8");
   assert(skill.includes(path.join(checkout, "autoplan/sections/ceo-phase.md")), "upstream canonical section reference must survive");
   assert.equal(await fs.readFile(path.join(target, ".claude/skills/autoplan/upstream-owned.txt"), "utf8"), "published by upstream");
   assert.equal(await fs.realpath(path.join(target, ".claude/skills/autoplan/sections/ceo-phase.md")), path.join(checkout, "autoplan/sections/ceo-phase.md"));
+  // protects=browser cache preservation; fails_when=migration deletes cache contents; no_claim=does not verify cache executables
   assert.equal(await fs.readFile(path.join(runtimeRoot, "chromium", "legacy-sentinel"), "utf8"), "preserve chromium\n");
   assert.equal(await fs.readFile(path.join(runtimeRoot, "bun-cache", "cache-sentinel"), "utf8"), "preserve cache\n");
   const repeatedWithBrowserEnv = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
@@ -132,7 +159,7 @@ if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 
   assert.equal(await fs.readFile(path.join(runtimeRoot, "chromium", "legacy-sentinel"), "utf8"), "preserve chromium\n");
   assert.equal(await fs.readFile(path.join(runtimeRoot, "bun-cache", "cache-sentinel"), "utf8"), "preserve cache\n");
   const repeatedSettings = JSON.parse(await fs.readFile(path.join(target, ".claude/settings.json"), "utf8"));
-  assert.equal(repeatedSettings.env.PLAYWRIGHT_BROWSERS_PATH, path.join(root, "persisted-playwright"));
+  assert.equal(repeatedSettings.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
   assert.equal(repeatedSettings.env.GSTACK_CHROMIUM_PATH, path.join(root, "persisted-chromium"));
   assert.deepEqual(await fs.readdir(home), ["sentinel"]);
   const validation = await validateProjectGstack(target);
@@ -150,12 +177,16 @@ if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 
   assert.equal((await validateProjectGstack(target)).documentsValid, false, "linked section edits must fail integrity validation");
   await fs.writeFile(phaseFile, phaseBytes);
   const before = await fs.readFile(path.join(target, ".repo-pattern/gstack/state.json"), "utf8");
-  await fs.writeFile(path.join(checkout, "setup-fail"), "fixture failure\n");
+  const rollbackSettings = JSON.stringify({ ...preservedSettings, env: { ...preservedSettings.env, PLAYWRIGHT_BROWSERS_PATH: path.join(target, ".repo-pattern-runtime", "chromium") } });
+  await fs.writeFile(settingsFile, rollbackSettings);
+  await fs.writeFile(path.join(checkout, "runtime-invalid"), "fixture failure\n");
   const failed = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
-  assert.equal(failed.status, "failed", "upstream nonzero exit must fail setup");
+  assert.equal(failed.status, "failed", "post-migration runtime validation must fail setup");
   assert.equal(await fs.readFile(path.join(target, ".repo-pattern/gstack/state.json"), "utf8"), before);
   assert.equal(await fs.readFile(path.join(target, ".claude/skills/autoplan/SKILL.md"), "utf8"), skill);
-  await fs.unlink(path.join(checkout, "setup-fail"));
+  // protects=transaction rollback after migration; fails_when=later failure leaves the legacy value removed; no_claim=does not simulate rollback failure
+  assert.equal(await fs.readFile(settingsFile, "utf8"), rollbackSettings);
+  await fs.unlink(path.join(checkout, "runtime-invalid"));
   const repeated = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
   assert.equal(repeated.status, "installed", repeated.error);
   await fs.writeFile(path.join(unrelatedSkill, "SKILL.md"), "User updated unrelated skill\n");

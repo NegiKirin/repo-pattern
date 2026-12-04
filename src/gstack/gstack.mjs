@@ -455,6 +455,21 @@ async function listSkillRoots(target) {
   }
 }
 
+function migrateLegacyBrowserOverride(settings, target) {
+  const configured = settings.env?.PLAYWRIGHT_BROWSERS_PATH;
+  if (configured === undefined) return { settings, warnings: [] };
+  const legacyPaths = [
+    path.join(target, ".repo-pattern-runtime", "chromium"),
+    path.join(target, ".claude", "skills", "gstack", ".repo-pattern-runtime", "chromium")
+  ];
+  if (!legacyPaths.includes(configured)) {
+    return { settings, warnings: ["Custom PLAYWRIGHT_BROWSERS_PATH remains configured; repo-pattern does not manage browser provisioning."] };
+  }
+  const env = { ...settings.env };
+  delete env.PLAYWRIGHT_BROWSERS_PATH;
+  return { settings: { ...settings, env }, warnings: [] };
+}
+
 async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTuneHooks = false, upgrade, resolveCheckout, progress, silent, expectedCommit = GSTACK_UPSTREAM_COMMIT }) {
   await assertNoSymlinkPath(target, path.relative(target, statePath));
   for (const relative of [".repo-pattern-runtime", ".repo-pattern-runtime/home", ".repo-pattern-runtime/claude-config", ".repo-pattern-runtime/state-root", ".repo-pattern-runtime/renders", ".repo-pattern-runtime/codex", ".repo-pattern-runtime/state", ".claude/skills/gstack/.repo-pattern-runtime/tmp", ".claude/skills/gstack/.repo-pattern-runtime/chromium", ".claude/skills/gstack/.repo-pattern-runtime/bun-cache", ".claude/skills/gstack/.repo-pattern-runtime/bun"]) await assertNoSymlinkPath(target, relative);
@@ -521,7 +536,8 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
       await normalizeGstackRenderedDocuments(renderRoot, checkout, result.env.GSTACK_HOME);
     }
     await writePlanTuneHooks({ target, planTuneHooks, silent });
-    const settings = await readJson(settingsFile, {});
+    const migration = migrateLegacyBrowserOverride(await readJson(settingsFile, {}), target);
+    const settings = migration.settings;
     const runtimeEnv = { GSTACK_ROOT: checkout, GSTACK_STATE_ROOT: result.env.GSTACK_STATE_ROOT, GSTACK_HOME: result.env.GSTACK_HOME };
     if (renderRoot) runtimeEnv.GSTACK_USER_RENDER_DIR = renderRoot;
     for (const [key, value] of Object.entries(runtimeEnv)) {
@@ -539,7 +555,7 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
     await writeJson(path.join(statePath, "state.json"), { installOwner: GSTACK_UPSTREAM_OWNER, checkout: path.relative(target, checkout), statePath: path.relative(target, statePath), manifest: GSTACK_UPSTREAM_MANIFEST, wrappers: published.map((root) => path.join(".claude", "skills", root)), browserStatus: "unmanaged", installedAt: new Date().toISOString() }, { silent });
     await lease.commit();
     await transaction.remove().catch(() => {});
-    return { status: "installed", source: lease.source || "upstream-local", path: checkout, statePath, browserStatus: "unmanaged" };
+    return { status: "installed", source: lease.source || "upstream-local", path: checkout, statePath, browserStatus: "unmanaged", warnings: migration.warnings };
   } catch (error) {
     const rollbackErrors = [];
     if (!transaction) {
