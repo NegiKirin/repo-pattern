@@ -98,8 +98,7 @@ async function addGstackChecks(check, addNotice, target, lock, settings, setupPi
   for (const warning of gstack.documentWarnings) addNotice("gstack.documents-warning", "info", `gstack documents: ${warning}; not traversed`);
   for (const runtime of gstack.runtimeChecks) gstackCheck(runtime.ok, `gstack ${runtime.stage}${runtime.ok ? " executable" : `: ${runtime.error}`}`, runtime.id);
   gstackCheck(gstack.runtimeValid, "gstack browse/design/PDF runtimes ready; rerun repo-pattern setup to repair failures", "gstack.runtime");
-  if (gstack.browserStatus === "skipped") addNotice("gstack.browser-skipped", "warning", "gstack browser skipped by persisted GSTACK_SKIP_PLAYWRIGHT=1; rerun setup without the flag to enable Chromium");
-  else gstackCheck(gstack.browserStatus === "ready", `gstack Chromium ${gstack.browserStatus}; rerun repo-pattern setup to repair`, "gstack.browser-status");
+  addNotice("gstack.browser-unmanaged", "info", "Browser provisioning is not managed by repo-pattern. Browser workflows require a separately provisioned and configured browser; browser readiness was not checked.");
   check(
     !lock.gstack?.planTuneHooks || await Promise.all(["question-log-hook", "question-preference-hook"].map(async (hookName) => {
       const hook = path.join(checkout, "hosts", "claude", "hooks", hookName);

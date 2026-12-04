@@ -79,6 +79,8 @@ export async function runGstackPinnedSafetyChecks() {
     const upgradePreview = spawnSync(process.execPath, [new URL("../../bin/repo-pattern.mjs", import.meta.url).pathname, "upgrade-gstack", "--target", target, "--dry-run"], { env: gitEnv, encoding: "utf8" });
     assert.equal(upgradePreview.status, 0, upgradePreview.stdout + upgradePreview.stderr);
     assert.equal(await fs.readFile(path.join(target, ".claude/skills/careful/SKILL.md"), "utf8"), beforeUpgrade);
+    const successfulUpgrade = spawnSync(process.execPath, [new URL("../../bin/repo-pattern.mjs", import.meta.url).pathname, "upgrade-gstack", "--target", target], { env: gitEnv, encoding: "utf8" });
+    assert.equal(successfulUpgrade.status, 0, successfulUpgrade.stdout + successfulUpgrade.stderr);
     const settingsFile = path.join(target, ".claude/settings.json");
     const originalSettings = await fs.readFile(settingsFile, "utf8");
     await fs.writeFile(settingsFile, "{");

@@ -52,7 +52,7 @@ export async function runGstackRuntimeChecks() {
     };
     let result = await prepareGstackRuntime(checkout, { browserSkipped: true, runCommand: execute });
     assert.equal(result.runtimeValid, true);
-    assert.equal(result.browserStatus, "skipped");
+    assert.equal(result.browserStatus, "unmanaged");
     assert.deepEqual(calls.find(({ options }) => options.stage === "dependency install").args, ["install", "--network-concurrency", "1"]);
     assert(!calls.some(({ options }) => options.stage.startsWith("Chromium")));
     assert(calls.every(({ options }) => Number.isFinite(options.timeout)));
@@ -60,7 +60,7 @@ export async function runGstackRuntimeChecks() {
     const cacheDirectory = path.join(checkout, ".repo-pattern-runtime", "bun-cache");
     await fs.mkdir(cacheDirectory, { recursive: true });
     await fs.writeFile(path.join(cacheDirectory, "stale-cache"), "cache");
-    await prepareGstackRuntime(checkout, { browserSkipped: true });
+    await prepareGstackRuntime(checkout);
     await assert.rejects(fs.access(cacheDirectory), { code: "ENOENT" });
     // Value: protects=prepare rejects failed post-build readiness without deleting cache; fails_when=invalid dependencies pass or cache is lost; why_new=validator failure was checked independently of prepare rejection; seam=none
     await fs.mkdir(cacheDirectory);
@@ -72,7 +72,7 @@ export async function runGstackRuntimeChecks() {
       return "";
     } }), /readiness failure/);
     assert.equal(await fs.readFile(path.join(cacheDirectory, "retained-on-failure"), "utf8"), "cache");
-    // Value: protects=prepare uses ten-minute install/build/browser deadlines and thirty-second readiness probes; fails_when=finite but wrong stage deadline is passed; why_new=finite timeout assertions do not protect exact limits; seam=none
+    // Value: protects=prepare uses ten-minute install/build and thirty-second readiness deadlines; fails_when=finite but wrong stage deadline is passed; why_new=finite timeout assertions do not protect exact limits; seam=none
     const readinessCalls = [];
     result = await prepareGstackRuntime(checkout, { browserSkipped: false, runCommand: async (command, args, options) => {
       readinessCalls.push({ stage: options.stage, timeout: options.timeout });
@@ -81,40 +81,16 @@ export async function runGstackRuntimeChecks() {
     assert.deepEqual(readinessCalls, [
       { stage: "dependency install", timeout: 600000 },
       { stage: "runtime build", timeout: 600000 },
-      { stage: "Chromium install", timeout: 600000 },
-      ...["browse/dist/browse execution", "browse/dist/find-browse execution", "design/dist/design execution", "make-pdf/dist/pdf execution", "dependencies", "Chromium launch"].map((stage) => ({ stage, timeout: 30000 }))
+      ...["browse/dist/browse execution", "browse/dist/find-browse execution", "design/dist/design execution", "make-pdf/dist/pdf execution", "dependencies"].map((stage) => ({ stage, timeout: 30000 }))
     ]);
-    assert.equal(result.browserStatus, "ready");
+    assert.equal(result.browserStatus, "unmanaged");
     assert.deepEqual(await fs.readdir(path.join(checkout, ".repo-pattern-runtime", "tmp")), []);
-    // Value: protects=browser probe rejects unexpected page content and cleans temp files; fails_when=content guard or finally cleanup removed; why_new=fixture currently only returns expected text; seam=none
-    const browserFixture = path.join(checkout, "node_modules", "playwright", "index.mjs");
-    await fs.writeFile(browserFixture, "export const chromium={launch:async()=>({newPage:async()=>({goto:async()=>{},textContent:async()=> 'unexpected'}),close:async()=>{}})}");
-    let probeError;
-    result = await validateGstackRuntime(checkout, { runCommand: async (command, args, options) => {
-      try {
-        return await runRuntimeCommand(command, args, options);
-      } catch (error) {
-        if (options.stage === "Chromium launch") probeError = error;
-        throw error;
-      }
-    } });
-    assert.match(probeError.gstackOutput, /local HTML probe failed/);
-    assert.equal(result.browserStatus, "failed");
-    assert.match(result.runtimeChecks.find(({ stage }) => stage === "Chromium launch").error, /failed \(exit 1\)/);
-    assert.deepEqual(await fs.readdir(path.join(checkout, ".repo-pattern-runtime", "tmp")), []);
-    // Value: protects=browser probe closes launched browsers after success and page failure; fails_when=finally close is removed; why_new=no-op close fixtures hide browser leaks; seam=none
-    const closeMarker = path.join(checkout, "browser-closed");
-    for (const failPage of [false, true]) {
-      await fs.writeFile(browserFixture, `import fs from 'node:fs/promises'; export const chromium={launch:async()=>({newPage:async()=>{${failPage ? "throw new Error('page failure');" : "return {goto:async()=>{},textContent:async()=> 'repo-pattern-ready'};"}},close:async()=>{await fs.writeFile(${JSON.stringify(closeMarker)},'closed');}})};`);
-      const closed = await validateGstackRuntime(checkout);
-      assert.equal(closed.browserStatus, failPage ? "failed" : "ready");
-      assert.equal(await fs.readFile(closeMarker, "utf8"), "closed");
-      assert.deepEqual(await fs.readdir(path.join(checkout, ".repo-pattern-runtime", "tmp")), []);
-      await fs.rm(closeMarker);
-    }
-    await fs.writeFile(browserFixture, "export const chromium={launch:async()=>({newPage:async()=>({goto:async()=>{},textContent:async()=> 'repo-pattern-ready'}),close:async()=>{}})}");
+    // protects=runtime validation remains valid with fail-closed browser fixtures; fails_when=validation imports, discovers, or launches the browser; no_claim=browser readiness.
+    const browserAttempt = await validateGstackRuntime(checkout);
+    assert.equal(browserAttempt.runtimeValid, true);
+    assert.equal(browserAttempt.browserStatus, "unmanaged");
     await fs.chmod(path.join(checkout, "design", "dist", "design"), 0o644);
-    result = await validateGstackRuntime(checkout, { browserSkipped: true });
+    result = await validateGstackRuntime(checkout);
     assert.equal(result.runtimeValid, false);
     assert.match(result.runtimeChecks.find(({ stage }) => stage === "design/dist/design").error, /Non-executable/);
     await fs.chmod(path.join(checkout, "design", "dist", "design"), 0o755);
@@ -124,32 +100,32 @@ export async function runGstackRuntimeChecks() {
     await fs.writeFile(outsideBinary, `#!/bin/sh\ntouch ${marker}\n`, { mode: 0o755 });
     await fs.rm(path.join(checkout, "browse", "dist", "browse"));
     await fs.symlink(outsideBinary, path.join(checkout, "browse", "dist", "browse"));
-    result = await validateGstackRuntime(checkout, { browserSkipped: true });
+    result = await validateGstackRuntime(checkout);
     assert.match(result.runtimeChecks[0].error, /Invalid runtime/);
     await assert.rejects(fs.lstat(marker), { code: "ENOENT" });
     await fs.rm(path.join(checkout, "browse", "dist", "browse"));
     result = await validateGstackRuntime(checkout);
-    assert.equal(result.browserStatus, "missing");
+    assert.equal(result.browserStatus, "unmanaged");
     assert.match(result.runtimeChecks[0].error, /Missing runtime/);
     await fs.writeFile(path.join(checkout, "browse", "dist", "browse"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
     await fs.rm(outsideBinary);
     result = await validateGstackRuntime(checkout);
     assert.equal(result.runtimeValid, true);
-    assert.equal(result.browserStatus, "ready");
-    for (const stage of ["dependency install", "runtime build", "Chromium install"]) {
+    assert.equal(result.browserStatus, "unmanaged");
+    for (const stage of ["dependency install", "runtime build"]) {
       await assert.rejects(prepareGstackRuntime(checkout, { runCommand: async (_command, _args, options) => {
         if (options.stage === stage) throw new Error(`injected ${stage}`);
       } }), new RegExp(stage));
     }
-    await prepareGstackRuntime(checkout, { browserSkipped: true });
+    await prepareGstackRuntime(checkout);
     result = await validateGstackRuntime(checkout, { runCommand: async (_command, _args, options) => {
       if (options.stage === "dependencies") throw new Error("dependency broken");
     } });
     assert.equal(result.runtimeValid, false);
     result = await validateGstackRuntime(checkout, { runCommand: async (_command, _args, options) => {
-      if (options.stage === "Chromium launch") throw new Error("Chromium broken");
+      if (options.stage === "dependencies") throw new Error("dependency broken");
     } });
-    assert.equal(result.browserStatus, "failed");
+    assert.equal(result.browserStatus, "unmanaged");
     assert.deepEqual(await fs.readdir(path.join(checkout, ".repo-pattern-runtime", "tmp")), []);
     await assert.rejects(runRuntimeCommand(process.execPath, ["-e", "setInterval(()=>{},1000)"], { cwd: checkout, timeout: 20, stage: "deadline probe" }), /timed out after 20ms/);
     await assert.rejects(runRuntimeCommand(process.execPath, ["-e", "process.exit(2)"], { cwd: checkout, timeout: 1000, stage: "exit probe" }), /exit 2/);
@@ -166,11 +142,12 @@ export async function runGstackRuntimeChecks() {
       return true;
     });
     // Value: protects=missing-library failures give administrator remediation; fails_when=guidance omitted or OS installation claimed; why_new=generic exit checks omit prerequisite diagnostics; seam=none
-    await assert.rejects(runRuntimeCommand(process.execPath, ["-e", "process.stderr.write('Host system is missing dependencies'); process.exitCode = 1;"], { cwd: checkout, timeout: 5000, stage: "Chromium launch" }), (error) => {
+    await assert.rejects(runRuntimeCommand(process.execPath, ["-e", "process.stderr.write('Host system is missing dependencies'); process.exitCode = 1;"], { cwd: checkout, timeout: 5000, stage: "runtime dependency check" }), (error) => {
       assert.match(error.message, /Missing Linux system libraries/);
       assert.match(error.message, /ask your administrator/);
+      assert.match(error.message, /required runtime prerequisites/);
       assert.match(error.message, /no OS packages were installed/);
-      assert.equal(error.gstackStage, "Chromium launch");
+      assert.equal(error.gstackStage, "runtime dependency check");
       return true;
     });
     if (process.platform === "linux") {
@@ -223,6 +200,6 @@ export async function runGstackRuntimeChecks() {
 }
 
 test("gstack runtime checks", async () => {
-  // protects=runtime validation, command deadlines, cleanup, browser probing, and descendant termination; fails_when=unsafe runtime assets execute or failed commands leak state; no_claim=host dependency installation.
+  // protects=runtime validation, command deadlines, cleanup, and descendant termination; fails_when=unsafe runtime assets execute or failed commands leak state; no_claim=browser readiness or host dependency installation.
   await runGstackRuntimeChecks();
 });

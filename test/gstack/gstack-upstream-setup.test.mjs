@@ -15,8 +15,15 @@ const target = path.join(root, "project");
 const home = path.join(root, "home");
 const checkout = path.join(target, ".claude/skills/gstack");
 const originalEnvironment = { ...process.env };
+process.env.PLAYWRIGHT_BROWSERS_PATH = path.join(root, "supplied-playwright");
+process.env.GSTACK_CHROMIUM_PATH = path.join(root, "supplied-chromium");
 try {
   await fs.mkdir(checkout, { recursive: true });
+  await fs.mkdir(path.join(target, ".claude"), { recursive: true });
+  await fs.writeFile(path.join(target, ".claude/settings.json"), JSON.stringify({ env: {
+    PLAYWRIGHT_BROWSERS_PATH: path.join(root, "persisted-playwright"),
+    GSTACK_CHROMIUM_PATH: path.join(root, "persisted-chromium")
+  } }));
   const unrelatedSkill = path.join(target, ".claude/skills/user-skill");
   await fs.mkdir(unrelatedSkill);
   await fs.writeFile(path.join(unrelatedSkill, "SKILL.md"), "User-owned skill\n");
@@ -41,8 +48,9 @@ import {spawnSync} from 'node:child_process';
 const source = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
 if (!args.includes('--local')) process.exit(8);
+if (process.env.FIXTURE_BROWSER_PROBE === '1') { await fs.writeFile(path.join(source, 'browser-probe.txt'), 'browser discovery or launch attempted'); process.exit(10); }
 const skills = path.join(process.cwd(), '.claude/skills');
-await fs.writeFile(path.join(source, 'setup-call.json'), JSON.stringify({cwd:process.cwd(),args,home:process.env.HOME,state:process.env.GSTACK_HOME,render:process.env.GSTACK_USER_RENDER_DIR}));
+await fs.writeFile(path.join(source, 'setup-call.json'), JSON.stringify({cwd:process.cwd(),args,home:process.env.HOME,state:process.env.GSTACK_HOME,render:process.env.GSTACK_USER_RENDER_DIR,skipAside:process.env.GSTACK_SKIP_ASIDE,playwright:process.env.PLAYWRIGHT_BROWSERS_PATH,gstackChromium:process.env.GSTACK_CHROMIUM_PATH}));
 const build = spawnSync('bun', ['run','build'], {cwd:source,stdio:'inherit'});
 if (build.status !== 0) process.exit(build.status || 1);
 for (const skill of ['autoplan','careful','freeze','guard']) {
@@ -58,7 +66,7 @@ if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 
   assert.equal(spawnSync("git", ["init", "-q"], { cwd: checkout }).status, 0);
   commitGstackFixture(checkout);
   process.env.HOME = home;
-  process.env.GSTACK_SKIP_PLAYWRIGHT = "1";
+  delete process.env.GSTACK_SKIP_PLAYWRIGHT;
   const fixtureResolver = (options) => resolveGstackCheckout({ ...options, expectedCommit: null, globalCheckout: path.join(home, "missing-global"), clone: () => { throw new Error("gstack fixture clone escape"); } });
   const previewTarget = path.join(root, "preview-project");
   const preview = await setupGstack({ target: previewTarget, dryRun: true, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
@@ -93,19 +101,39 @@ if (process.env.FIXTURE_SETUP_FAIL === '1' || await fs.access(path.join(source, 
   } finally {
     fs.mkdtemp = originalMkdtemp;
   }
+  const runtimeRoot = path.join(target, ".repo-pattern-runtime");
+  await fs.mkdir(path.join(runtimeRoot, "chromium"), { recursive: true });
+  await fs.mkdir(path.join(runtimeRoot, "bun-cache"), { recursive: true });
+  await fs.writeFile(path.join(runtimeRoot, "chromium", "legacy-sentinel"), "preserve chromium\n");
+  await fs.writeFile(path.join(runtimeRoot, "bun-cache", "cache-sentinel"), "preserve cache\n");
   const installed = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
   assert.equal(installed.status, "installed", installed.error);
   const callFile = path.join(checkout, "setup-call.json");
   assert.equal(await fs.access(callFile).then(() => true, () => false), true, "upstream ./setup --local must run");
   const call = JSON.parse(await fs.readFile(callFile, "utf8"));
   assert.equal(call.cwd, target, "installer must render against the stable project path");
-  for (const flag of ["--local", "--no-team", "--no-harness-auto"]) assert(call.args.includes(flag), `installer must receive ${flag}`);
+  for (const flag of ["--local", "--no-team", "--no-harness-auto", "--no-browser"]) assert(call.args.includes(flag), `installer must receive ${flag}`);
+  assert.equal(call.skipAside, "1", "upstream aside discovery must be disabled");
+  assert.equal(call.playwright, path.join(root, "supplied-playwright"));
+  assert.equal(call.gstackChromium, path.join(root, "supplied-chromium"));
+  const persistedSettings = JSON.parse(await fs.readFile(path.join(target, ".claude/settings.json"), "utf8"));
+  assert.equal(persistedSettings.env.PLAYWRIGHT_BROWSERS_PATH, path.join(root, "persisted-playwright"));
+  assert.equal(persistedSettings.env.GSTACK_CHROMIUM_PATH, path.join(root, "persisted-chromium"));
   assert.notEqual(call.home, home, "upstream HOME must be isolated");
   assert(call.home.startsWith(`${target}${path.sep}`));
   const skill = await fs.readFile(path.join(target, ".claude/skills/autoplan/SKILL.md"), "utf8");
   assert(skill.includes(path.join(checkout, "autoplan/sections/ceo-phase.md")), "upstream canonical section reference must survive");
   assert.equal(await fs.readFile(path.join(target, ".claude/skills/autoplan/upstream-owned.txt"), "utf8"), "published by upstream");
   assert.equal(await fs.realpath(path.join(target, ".claude/skills/autoplan/sections/ceo-phase.md")), path.join(checkout, "autoplan/sections/ceo-phase.md"));
+  assert.equal(await fs.readFile(path.join(runtimeRoot, "chromium", "legacy-sentinel"), "utf8"), "preserve chromium\n");
+  assert.equal(await fs.readFile(path.join(runtimeRoot, "bun-cache", "cache-sentinel"), "utf8"), "preserve cache\n");
+  const repeatedWithBrowserEnv = await setupGstack({ target, silent: true, expectedCommit: null, resolveCheckout: fixtureResolver });
+  assert.equal(repeatedWithBrowserEnv.status, "installed", repeatedWithBrowserEnv.error);
+  assert.equal(await fs.readFile(path.join(runtimeRoot, "chromium", "legacy-sentinel"), "utf8"), "preserve chromium\n");
+  assert.equal(await fs.readFile(path.join(runtimeRoot, "bun-cache", "cache-sentinel"), "utf8"), "preserve cache\n");
+  const repeatedSettings = JSON.parse(await fs.readFile(path.join(target, ".claude/settings.json"), "utf8"));
+  assert.equal(repeatedSettings.env.PLAYWRIGHT_BROWSERS_PATH, path.join(root, "persisted-playwright"));
+  assert.equal(repeatedSettings.env.GSTACK_CHROMIUM_PATH, path.join(root, "persisted-chromium"));
   assert.deepEqual(await fs.readdir(home), ["sentinel"]);
   const validation = await validateProjectGstack(target);
   assert.equal(validation.wrappersValid, true, validation.documentErrors?.join("\n"));

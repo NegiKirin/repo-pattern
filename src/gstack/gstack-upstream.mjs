@@ -132,8 +132,9 @@ async function snapshotPath(file, root) {
   }
 }
 
-export async function runUpstreamLocalSetup({ target, checkout, statePath, publicationRoots, runCommand = runRuntimeCommand, browserSkipped = process.env.GSTACK_SKIP_PLAYWRIGHT === "1" }) {
+export async function runUpstreamLocalSetup({ target, checkout, statePath, publicationRoots, runCommand = runRuntimeCommand }) {
   const runtime = path.join(target, ".repo-pattern-runtime");
+  const suppliedBrowserEnvironment = Object.fromEntries(["PLAYWRIGHT_BROWSERS_PATH", "GSTACK_CHROMIUM_PATH"].filter((key) => process.env[key] !== undefined).map((key) => [key, process.env[key]]));
   const env = runtimeEnvironment(checkout, {
     PATH: process.env.PATH || "/usr/bin:/bin",
     HOME: path.join(runtime, "home"),
@@ -142,10 +143,11 @@ export async function runUpstreamLocalSetup({ target, checkout, statePath, publi
     GSTACK_USER_RENDER_DIR: path.join(runtime, "renders"),
     CODEX_HOME: path.join(runtime, "codex"),
     GSTACK_HOME: path.join(runtime, "state"),
-    PLAYWRIGHT_BROWSERS_PATH: path.join(runtime, "chromium"),
     GSTACK_SKIP_FONTS: "1",
+    GSTACK_SKIP_ASIDE: "1",
     GSTACK_HARNESS_AUTO: "0",
-    GSTACK_SETUP_RUNNING: "1"
+    GSTACK_SETUP_RUNNING: "1",
+    ...suppliedBrowserEnvironment
   });
   for (const key of ["GSTACK_STATE_ROOT", "GSTACK_USER_RENDER_DIR", "CLAUDE_PLUGIN_ROOT", "CLAUDE_PLUGIN_DIR", "NODE_OPTIONS", "NODE_PATH", "NPM_CONFIG_USERCONFIG", "BUN_CONFIG_FILE"]) delete env[key];
   Object.assign(env, {
@@ -159,8 +161,8 @@ export async function runUpstreamLocalSetup({ target, checkout, statePath, publi
     GSTACK_ROOT: checkout
   });
   await fs.mkdir(statePath, { recursive: true });
-  for (const directory of [env.HOME, env.CLAUDE_CONFIG_DIR, env.GSTACK_STATE_ROOT, env.GSTACK_USER_RENDER_DIR, env.CODEX_HOME, env.TMPDIR, env.PLAYWRIGHT_BROWSERS_PATH]) await fs.mkdir(directory, { recursive: true });
-  const output = await runCommand(path.join(checkout, "setup"), ["--local", "--host", "claude", "--no-prefix", "--no-harness-auto", "--no-team"], {
+  for (const directory of [env.HOME, env.CLAUDE_CONFIG_DIR, env.GSTACK_STATE_ROOT, env.GSTACK_USER_RENDER_DIR, env.CODEX_HOME, env.TMPDIR]) await fs.mkdir(directory, { recursive: true });
+  const output = await runCommand(path.join(checkout, "setup"), ["--local", "--host", "claude", "--no-prefix", "--no-harness-auto", "--no-team", "--no-browser"], {
     cwd: target,
     env,
     timeout: GSTACK_RUNTIME_TIMEOUTS.install,

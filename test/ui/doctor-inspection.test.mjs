@@ -59,7 +59,7 @@ test("inspection preserves healthy and drifted workspace files and wrapper repor
   }
 });
 
-test("gstack inspection preserves workspace files and directories on browser success and failure", async () => {
+test("gstack inspection preserves workspace files and directories with unmanaged browser status", async () => {
   const target = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-inspection-gstack-"));
   const previousLog = console.log;
   try {
@@ -80,7 +80,8 @@ test("gstack inspection preserves workspace files and directories on browser suc
     const before = await snapshot(target);
     const healthy = await doctor.inspectDoctorProject(target);
     assert(healthy.checks.every((check) => check.ok));
-    assert(healthy.checks.some((check) => check.label.startsWith("gstack Chromium ready")));
+    // protects=inspection reports unmanaged browser status without claiming readiness; fails_when=doctor reports browser readiness; no_claim=offline fixtures do not verify browser availability.
+    assert(healthy.notices.some(({ message }) => message === "Browser provisioning is not managed by repo-pattern. Browser workflows require a separately provisioned and configured browser; browser readiness was not checked."));
     assert.deepEqual(await snapshot(target), before);
 
     const lockPath = path.join(target, ".repo-pattern", ".repo-pattern.lock.json");
@@ -117,7 +118,9 @@ test("gstack inspection preserves workspace files and directories on browser suc
       "export const chromium={launch:async()=>({newPage:async()=>({goto:async()=>{},textContent:async()=> 'unexpected'}),close:async()=>{}})}");
     const failedBefore = await snapshot(target);
     const failed = await doctor.inspectDoctorProject(target);
-    assert(failed.checks.some((check) => !check.ok && check.label.startsWith("gstack Chromium failed")));
+    // protects=inspection ignores browser fixture failures and preserves non-browser health; fails_when=browser content changes inspection result; no_claim=browser readiness is not checked.
+    assert(failed.checks.every((check) => check.ok));
+    assert(failed.notices.some(({ message }) => message.includes("browser readiness was not checked")));
     assert.deepEqual(await snapshot(target), failedBefore);
 
     const documentPath = path.join(target, ".repo-pattern", "gstack", "documents.json");
@@ -128,7 +131,7 @@ test("gstack inspection preserves workspace files and directories on browser suc
       ["gstack.documents.file", "settings.json", "gstack", "The project-local gstack installation or runtime is incomplete.", "gstack"],
       ["gstack.documents.file", "ECC-lock.json.md", "gstack", "The project-local gstack installation or runtime is incomplete.", "gstack"]
     ]);
-    assert.equal(collisions.checks.find(({ id }) => id === "gstack.runtime.chromium").ok, false);
+    assert.equal(collisions.checks.some(({ id }) => id === "gstack.runtime.chromium"), false);
   } finally {
     console.log = previousLog;
     await fs.rm(target, { recursive: true, force: true });

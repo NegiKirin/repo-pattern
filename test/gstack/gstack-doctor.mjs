@@ -35,19 +35,24 @@ export async function runGstackDoctorChecks(target, sourceRoot, resolveCheckout 
   const previousLog = console.log;
   console.log = (...args) => output.push(args.join(" "));
   try {
-    // Value: protects=doctor reports ready Chromium; fails_when=ready browser reported as skipped or failed; why_new=runtime checks do not verify public doctor output; seam=none
+    // protects=doctor reports the exact non-failing unmanaged-browser notice; fails_when=doctor claims browser readiness or fails on absent browser; no_claim=doctor fixtures do not verify browser readiness.
     await doctorProject(target, { verbose: true, output: { doctor: printDoctor } });
-    assert.match(output.join("\n"), /gstack Chromium ready/);
-    assert.doesNotMatch(output.join("\n"), /browser skipped/);
+    assert.match(output.join("\n"), /Browser provisioning is not managed by repo-pattern\. Browser workflows require a separately provisioned and configured browser; browser readiness was not checked\./);
+    assert.doesNotMatch(output.join("\n"), /gstack Chromium (?:ready|missing|failed)/);
     const stateFile = path.join(gstackStatePath(target), "state.json");
     const state = JSON.parse(await fs.readFile(stateFile, "utf8"));
-    // Value: protects=doctor distinguishes persisted browser opt-out from readiness; fails_when=skipped browser fails doctor or claims ready; why_new=runtime opt-out assertions omit persisted doctor reporting; seam=none
-    await fs.writeFile(stateFile, JSON.stringify({ ...state, browserSkipped: true }));
-    output.length = 0;
-    await doctorProject(target, { output: { doctor: printDoctor } });
-    assert.match(output.join("\n"), /browser skipped by persisted GSTACK_SKIP_PLAYWRIGHT=1/);
-    assert.doesNotMatch(output.join("\n"), /gstack Chromium ready/);
-    await fs.writeFile(stateFile, JSON.stringify({ ...state, browserSkipped: false }));
+    // protects=doctor accepts legacy browserSkipped true, false, and absent states; fails_when=any legacy form fails doctor or claims browser readiness; no_claim=doctor fixtures do not verify browser readiness.
+    for (const legacy of [true, false, undefined]) {
+      const legacyState = { ...state };
+      if (legacy === undefined) delete legacyState.browserSkipped;
+      else legacyState.browserSkipped = legacy;
+      await fs.writeFile(stateFile, JSON.stringify(legacyState));
+      output.length = 0;
+      await doctorProject(target, { output: { doctor: printDoctor } });
+      assert.match(output.join("\n"), /Browser provisioning is not managed by repo-pattern\. Browser workflows require a separately provisioned and configured browser; browser readiness was not checked\./);
+      assert.doesNotMatch(output.join("\n"), /gstack Chromium (?:ready|missing|failed)/);
+    }
+    await fs.writeFile(stateFile, JSON.stringify(state));
     const checkout = gstackCheckoutPath(target);
     const binary = path.join(checkout, "browse", "dist", "browse");
     const binaryContent = await fs.readFile(binary);
@@ -56,14 +61,13 @@ export async function runGstackDoctorChecks(target, sourceRoot, resolveCheckout 
     output.length = 0;
     await assert.rejects(() => doctorProject(target, { output: { doctor: printDoctor } }), /Doctor failed/);
     assert.match(output.join("\n"), /Missing runtime: browse\/dist\/browse/);
-    assert.match(output.join("\n"), /gstack Chromium missing; rerun repo-pattern setup to repair/);
+    assert.match(output.join("\n"), /gstack browse\/design\/PDF runtimes ready; rerun repo-pattern setup to repair failures/);
     await fs.writeFile(binary, binaryContent, { mode: 0o755 });
-    // Value: protects=doctor rejects failed Chromium without blaming executable runtimes; fails_when=browser failure passes doctor or reports missing browser; why_new=browser validator assertions omit public diagnostics; seam=none
+    // protects=doctor remains healthy when browser launch would fail; fails_when=doctor launches a browser or rejects otherwise valid runtimes; no_claim=browser readiness.
     await fs.writeFile(path.join(checkout, "node_modules", "playwright", "index.mjs"), "export const chromium={launch:async()=>{throw new Error('fixture browser failure')}}");
     output.length = 0;
-    await assert.rejects(() => doctorProject(target, { output: { doctor: printDoctor } }), /Doctor failed/);
-    assert.match(output.join("\n"), /gstack Chromium failed; rerun repo-pattern setup to repair/);
-    assert.match(output.join("\n"), /gstack Chromium launch:.*failed/);
+    await doctorProject(target, { output: { doctor: printDoctor } });
+    assert.match(output.join("\n"), /browser readiness was not checked/);
     assert.equal((await validateProjectGstack(target)).runtimeValid, true);
   } finally {
     console.log = previousLog;

@@ -21,7 +21,6 @@ if (args.length === 1 && args[0] === "--version") { console.log("1.4.3"); proces
 let fixture = false;
 try { fixture = JSON.parse(fs.readFileSync("package.json", "utf8")).scripts?.build === "bun fixture-build.mjs" && fs.existsSync("fixture-build.mjs"); } catch {}
 if (fixture && args[0] === "install") process.exit(0);
-if (fixture && args[0] === "node_modules/playwright/cli.js" && args[1] === "install" && fs.readFileSync(args[0], "utf8") === "") process.exit(0);
 if (fixture && args[0] === "--eval") {
   const result = spawnSync(${JSON.stringify(process.execPath)}, ["--input-type=module", "--eval", args[1]], { stdio: "inherit" });
   process.exit(result.status ?? 1);

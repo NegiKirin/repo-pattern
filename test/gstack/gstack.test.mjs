@@ -52,12 +52,12 @@ assert.deepEqual(gstackEnvironment("/usr/local/bin/bun", { PATH: "/usr/bin" }), 
 assert.deepEqual(gstackSummaryRows("/tmp/project"), [
   ["Scope", "project-local .claude/skills/gstack"],
   ["Plan-tune hooks", "not installed"],
-  ["Status", "ready"]
+  ["Status", "browser provisioning unmanaged"]
 ]);
 assert.deepEqual(gstackSummaryRows("/tmp/project", true), [
   ["Scope", "project-local .claude/skills/gstack"],
   ["Plan-tune hooks", "installed in .claude/settings.json"],
-  ["Status", "ready"]
+  ["Status", "browser provisioning unmanaged"]
 ]);
 assert.equal(gstackStatePath("/tmp/project"), "/tmp/project/.repo-pattern/gstack");
 assert.equal(ensureBun({ run: () => "1.4.2\n" }), "bun");
