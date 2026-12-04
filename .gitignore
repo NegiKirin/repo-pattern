@@ -2,75 +2,48 @@
 .repo-pattern/
 .repo-pattern-runtime/
 
-# Claude Code local state
-/CLAUDE.md
-.claude/
-
-# Generated MCP config
-.mcp.json
-
-# Secrets
-.env
-.env.*
-secrets/
-private/
-
-# OS/editor
-.DS_Store
-.vscode/
-.idea/
-node_modules/
-
-AGENTS.md
-
-# Claude Code local state
-/CLAUDE.md
-.claude/
-
-# Generated MCP config
-.mcp.json
-
-# Secrets
-.env
-.env.*
-secrets/
-private/
-
-# OS/editor
-.DS_Store
-.vscode/
-.idea/
-node_modules/
-
-AGENTS.md
-Thumbs.db
-
-.gstack
-!.gstack/
-.gstack/*
-!.gstack/pregate.json
-# OS
-Desktop.ini
-# Environment variables and secrets
-!.env.example
-!.env.*.example
 # Coding agents: generated or project-local configuration
-/CLAUDE.md
+CLAUDE.md
+AGENTS.md
+.claude/
+.mcp.json
+.gstack
 .playwright-mcp/
 .impeccable/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.*.example
+secrets/
+private/
+
+# OS and editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+
 # Local databases
 *.sqlite
 *.sqlite3
 *.db
-# Node.js
+
+# Dependencies and build output
+node_modules/
 /bun.lock
+bin/
 dist/
 build/
+target/
 .next/
 .nuxt/
 .vite/
 .turbo/
 *.tsbuildinfo
+
 # Python
 __pycache__/
 *.py[cod]
@@ -79,17 +52,11 @@ __pycache__/
 .ruff_cache/
 .venv/
 venv/
+
 # Java / JVM
 .gradle/
-target/
 *.class
-# Go
-/bin/*
-!/bin/
-!/bin/repo-pattern.mjs
+
+# Go tests and coverage
 *.test
 coverage.out
-# Rust
-CLAUDE.md
-.gstack/
-bin/
