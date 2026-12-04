@@ -190,10 +190,11 @@ export async function recordGstackDocuments(checkout, seeds) {
   return { version: 2, files, ...(diagnostics.length ? { diagnostics: [...new Set(diagnostics)] } : {}) };
 }
 
-export async function verifyGstackDocuments(checkout, manifest) {
+export async function verifyGstackDocuments(checkout, manifest, diagnostics = []) {
   const errors = [];
+  const report = (id, resource) => diagnostics.push(resource ? { id, resource } : { id });
   if (manifest?.version === 1) {
-    if (!Array.isArray(manifest.files) || !manifest.files.length || manifest.files.some((entry) => !entry || !/^[a-f0-9]{64}$/.test(entry.upstreamSha256) || !/^[a-f0-9]{64}$/.test(entry.normalizedSha256))) return ["documents.json: invalid or unsupported upstream document manifest; reinstall gstack using upstream setup"];
+    if (!Array.isArray(manifest.files) || !manifest.files.length || manifest.files.some((entry) => !entry || !/^[a-f0-9]{64}$/.test(entry.upstreamSha256) || !/^[a-f0-9]{64}$/.test(entry.normalizedSha256))) { report("gstack.documents.manifest"); return ["documents.json: invalid or unsupported upstream document manifest; reinstall gstack using upstream setup"]; }
     for (const entry of manifest.files) {
       try {
         const file = await safeFile(checkout, entry.path);
@@ -201,11 +202,11 @@ export async function verifyGstackDocuments(checkout, manifest) {
         const clean = hash(comparableText(upstream(checkout, entry.path)));
         if (actual !== entry.normalizedSha256 && actual !== clean) throw new Error("managed bytes changed");
         if (clean !== entry.upstreamSha256) throw new Error("upstream hash mismatch");
-      } catch (error) { errors.push(`${entry?.path || "documents.json"}: document manifest integrity failure: ${error.message}; preserve user changes and rerun repo-pattern setup`); }
+      } catch (error) { report("gstack.documents.file", entry?.path || "documents.json"); errors.push(`${entry?.path || "documents.json"}: document manifest integrity failure: ${error.message}; preserve user changes and rerun repo-pattern setup`); }
     }
     return errors;
   }
-  if (manifest?.version !== 2 || !Array.isArray(manifest.files) || !manifest.files.length) return ["documents.json: invalid or unsupported upstream document manifest; reinstall gstack using upstream setup"];
+  if (manifest?.version !== 2 || !Array.isArray(manifest.files) || !manifest.files.length) { report("gstack.documents.manifest"); return ["documents.json: invalid or unsupported upstream document manifest; reinstall gstack using upstream setup"]; }
   const seen = new Set();
   for (const entry of manifest.files) {
     try {
@@ -214,7 +215,7 @@ export async function verifyGstackDocuments(checkout, manifest) {
       const file = await safeFile(checkout, entry.path);
       if (hash(comparableText(upstream(checkout, entry.path))) !== entry.sha256) throw new Error("upstream hash mismatch");
       if (hash(comparableText(await fs.readFile(file))) !== entry.sha256) throw new Error("managed bytes changed");
-    } catch (error) { errors.push(`${entry?.path || "documents.json"}: document manifest integrity failure: ${error.message}; preserve user changes and rerun repo-pattern setup`); }
+    } catch (error) { report("gstack.documents.file", entry?.path || "documents.json"); errors.push(`${entry?.path || "documents.json"}: document manifest integrity failure: ${error.message}; preserve user changes and rerun repo-pattern setup`); }
   }
   return errors;
 }

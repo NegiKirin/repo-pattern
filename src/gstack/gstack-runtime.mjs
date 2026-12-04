@@ -5,7 +5,7 @@ import path from "node:path";
 
 // Downloads/builds get ten minutes; read-only probes get thirty seconds.
 export const GSTACK_RUNTIME_TIMEOUTS = Object.freeze({ install: 600000, build: 600000, browser: 600000, probe: 30000 });
-const BINARIES = [["browse/dist/browse", ["--help"]], ["browse/dist/find-browse", ["--help"]], ["design/dist/design", []], ["make-pdf/dist/pdf", ["version"]]];
+const BINARIES = [["gstack.runtime.browse", "browse/dist/browse", ["--help"]], ["gstack.runtime.find-browse", "browse/dist/find-browse", ["--help"]], ["gstack.runtime.design", "design/dist/design", []], ["gstack.runtime.pdf", "make-pdf/dist/pdf", ["version"]]];
 
 export function runtimeEnvironment(checkout, environment = process.env) {
   return { ...environment, BUN_INSTALL: path.join(checkout, ".repo-pattern-runtime", "bun"), GSTACK_ROOT: checkout, GSTACK_HOME: path.join(checkout, ".repo-pattern-runtime", "state"), PLAYWRIGHT_BROWSERS_PATH: path.join(checkout, ".repo-pattern-runtime", "chromium"), BUN_INSTALL_CACHE_DIR: path.join(checkout, ".repo-pattern-runtime", "bun-cache"), TMPDIR: path.join(checkout, ".repo-pattern-runtime", "tmp"), GSTACK_SETUP_RUNNING: "1", GSTACK_SETUP_SKIP_CSO_BUILD: "1" };
@@ -62,25 +62,25 @@ async function browserProbe(checkout, runCommand, env) {
 export async function validateGstackRuntime(checkout, { browserSkipped = false, runCommand = runRuntimeCommand } = {}) {
   const checks = [];
   try { await runtimeDirectories(checkout, false); }
-  catch (error) { return { runtimeValid: false, browserStatus: "failed", runtimeChecks: [{ stage: "runtime directories", ok: false, error: error.message }] }; }
+  catch (error) { return { runtimeValid: false, browserStatus: "failed", runtimeChecks: [{ id: "gstack.runtime.directories", stage: "runtime directories", ok: false, error: error.message }] }; }
   const env = runtimeEnvironment(checkout);
-  const check = async (stage, operation) => {
-    try { await operation(); checks.push({ stage, ok: true }); }
-    catch (error) { checks.push({ stage, ok: false, error: error.message }); }
+  const check = async (id, stage, operation) => {
+    try { await operation(); checks.push({ id, stage, ok: true }); }
+    catch (error) { checks.push({ id, stage, ok: false, error: error.message }); }
   };
-  for (const [relative, args] of BINARIES) await check(relative, async () => {
+  for (const [id, relative, args] of BINARIES) await check(id, relative, async () => {
     const file = path.join(checkout, relative);
     const stat = await fs.lstat(file).catch(() => { throw new Error(`Missing runtime: ${relative}. Rerun repo-pattern setup.`); });
     if (!stat.isFile() || stat.isSymbolicLink()) throw new Error(`Invalid runtime: ${relative}`);
     await fs.access(file, constants.X_OK).catch(() => { throw new Error(`Non-executable runtime: ${relative}. Rerun repo-pattern setup.`); });
     await runCommand(file, args, { cwd: checkout, env, timeout: GSTACK_RUNTIME_TIMEOUTS.probe, stage: `${relative} execution` });
   });
-  await check("dependencies", async () => {
+  await check("gstack.runtime.dependencies", "dependencies", async () => {
     await runCommand("bun", ["--eval", "import {chromium} from 'playwright'; if(!chromium) throw new Error('invalid playwright');"], { cwd: checkout, env, timeout: GSTACK_RUNTIME_TIMEOUTS.probe, stage: "dependencies" });
   });
   let browserStatus = browserSkipped ? "skipped" : "missing";
   if (!browserSkipped && checks.every(({ ok }) => ok)) {
-    await check("Chromium launch", async () => { await browserProbe(checkout, runCommand, env); });
+    await check("gstack.runtime.chromium", "Chromium launch", async () => { await browserProbe(checkout, runCommand, env); });
     browserStatus = checks.at(-1).ok ? "ready" : "failed";
   }
   return { runtimeValid: checks.filter(({ stage }) => stage !== "Chromium launch").every(({ ok }) => ok), browserStatus, runtimeChecks: checks };
