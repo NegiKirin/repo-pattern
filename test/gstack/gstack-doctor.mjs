@@ -63,7 +63,7 @@ export async function runGstackDoctorChecks(target, sourceRoot, resolveCheckout 
     assert.match(output.join("\n"), /Missing runtime: browse\/dist\/browse/);
     assert.match(output.join("\n"), /gstack browse\/design\/PDF runtimes ready; rerun repo-pattern setup to repair failures/);
     await fs.writeFile(binary, binaryContent, { mode: 0o755 });
-    // Value: protects=doctor rejects failed Chromium without blaming executable runtimes; fails_when=browser failure passes doctor or reports missing browser; why_new=browser validator assertions omit public diagnostics; seam=none
+    // protects=doctor remains healthy when browser launch would fail; fails_when=doctor launches a browser or rejects otherwise valid runtimes; no_claim=browser readiness.
     await fs.writeFile(path.join(checkout, "node_modules", "playwright", "index.mjs"), "export const chromium={launch:async()=>{throw new Error('fixture browser failure')}}");
     output.length = 0;
     await doctorProject(target, { output: { doctor: printDoctor } });
