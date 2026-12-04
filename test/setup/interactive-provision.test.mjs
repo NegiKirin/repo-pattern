@@ -84,7 +84,7 @@ export async function runInteractiveProvisionChecks(repoRoot) {
       assert.match(rendered, /Setup preview/);
       assert.doesNotMatch(rendered, /Status\s+preview only|Target\s+|Next\s+/);
       assert.doesNotMatch(rendered, /== Setup complete ==/);
-      assert.doesNotMatch(rendered, /Warnings\s+/);
+      assert.match(rendered, /Warnings\s+Local Git excludes unavailable: target is not a Git repository/);
       assert.doesNotMatch(rendered, /Generating workspace|Generating MCP workspace|\[████|%|Provisioning target|== Audit ==|MCP generated|Detected stack|Selected ECC rules|Applied optional skills|Backup created|\[dry-run\]/);
       assert.equal(warnings.length, 0);
     });
@@ -216,7 +216,8 @@ export async function runInteractiveProvisionChecks(repoRoot) {
         ...injectedAdapters()
       });
       const rendered = output.join("");
-      assert.match(rendered, /Warnings\s+MCP values pending: CONTEXT7_API_KEY, TAVILY_API_KEY/);
+      assert.match(rendered, /Warnings\s+Local Git excludes unavailable/);
+      assert.match(rendered, /MCP values\s*[│\s]*pending: CONTEXT7_API_KEY, TAVILY_API_KEY/);
       assert.doesNotMatch(rendered, /MCP values missing:|\[dry-run\]/);
     });
   } finally {

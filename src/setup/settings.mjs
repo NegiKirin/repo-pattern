@@ -207,7 +207,7 @@ export async function rejectClaudeSymlink(target, { dryRun = false } = {}) {
   }
 }
 
-export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv = {}, effortLevel = "medium", setupPipeline, optionalSkills, mattPocockSkills = false, dryRun, silent = false }) {
+export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv = {}, effortLevel = "medium", setupPipeline, optionalSkills, mattPocockSkills = false, dryRun, silent = false, sharedIgnore = true }) {
   if (isTracked(target, ".claude/settings.local.json")) throw new Error(".claude/settings.local.json is tracked. Untrack it before writing local provider settings.");
   const claudeDir = path.join(target, ".claude");
   await rejectClaudeSymlink(target, { dryRun });
@@ -225,5 +225,5 @@ export async function writeLocalSettings({ sourceRoot, target, localSettingsEnv 
     label: ".claude/settings.local.json",
     silent
   });
-  await appendGitignoreLine(target, ".claude/", { dryRun, silent });
+  if (sharedIgnore) await appendGitignoreLine(target, ".claude/", { dryRun, silent });
 }

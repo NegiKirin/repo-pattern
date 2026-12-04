@@ -97,7 +97,7 @@ async function syncEnabledMcpServers(target, servers, { dryRun = false, silent =
   await writePrivateJson(settingsPath, settings, { dryRun, silent, label: ".claude/settings.json", parentLabel: ".claude" });
 }
 
-export async function generateMcp({ sourceRoot, target, mcpServers: selectedServers = [], mcpValues = {}, yes = false, dryRun = false, progress = null, silent = false, output = null }) {
+export async function generateMcp({ sourceRoot, target, mcpServers: selectedServers = [], mcpValues = {}, yes = false, dryRun = false, progress = null, silent = false, output = null, sharedIgnore = true }) {
   if (!dryRun) {
     try {
       if ((await fs.lstat(path.join(target, ".repo-pattern"))).isSymbolicLink()) throw new Error(".repo-pattern must not be a symlink.");
@@ -117,7 +117,7 @@ export async function generateMcp({ sourceRoot, target, mcpServers: selectedServ
   try {
     await ensureDir(target, { dryRun, silent });
     await writePrivateJson(path.join(target, ".mcp.json"), { mcpServers: resolvedMcpServers }, { dryRun, label: ".mcp.json", silent });
-    await appendGitignoreLine(target, ".mcp.json", { dryRun, silent });
+    if (sharedIgnore) await appendGitignoreLine(target, ".mcp.json", { dryRun, silent });
     advance("Writing .mcp.json");
 
     await syncEnabledMcpServers(target, enabledServers, { dryRun, silent });
