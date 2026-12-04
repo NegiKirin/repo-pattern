@@ -1,16 +1,3 @@
-# repo-pattern local runtime
-.repo-pattern/
-.repo-pattern-runtime/
-
-# Coding agents: generated or project-local configuration
-CLAUDE.md
-AGENTS.md
-.claude/
-.mcp.json
-.gstack
-.playwright-mcp/
-.impeccable/
-
 # Environment variables and secrets
 .env
 .env.*
@@ -60,3 +47,7 @@ venv/
 # Go tests and coverage
 *.test
 coverage.out
+# OS
+# Node.js
+# Go
+# Rust

@@ -41,10 +41,10 @@ assert(packageJson.files.includes(".claude.example/CLAUDE.md"));
 assert(packageJson.files.includes(".claude.example/settings.example.json"));
 assert(packageJson.files.includes(`.claude.example/settings.${["local", "example.json"].join(".")}`));
 assert(!packageJson.files.some((file) => file.startsWith(".claude/")));
-assert(gitignoreLines.includes(".repo-pattern/"));
+assert(!gitignoreLines.includes(".repo-pattern/"));
 assert(!gitignoreLines.includes(".repo-pattern.json"));
 assert(!gitignoreLines.includes(".repo-pattern.lock.json"));
-assert(gitignoreLines.includes(".claude/"));
+assert(!gitignoreLines.includes(".claude/"));
 
 assert.deepEqual(gstackEnvironment("bun", { PATH: "/usr/bin" }), { PATH: "/usr/bin" });
 assert.equal(gstackCheckoutPath("/tmp/project"), "/tmp/project/.claude/skills/gstack");

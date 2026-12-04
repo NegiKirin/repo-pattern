@@ -208,8 +208,10 @@ test("settings writers reject tracked local settings before writing", async () =
   try {
     await fs.mkdir(path.join(root, ".claude"), { recursive: true });
     await fs.writeFile(path.join(root, ".claude", "settings.local.json"), "{}\n");
-    spawnSync("git", ["init", "-q"], { cwd: root });
-    spawnSync("git", ["add", ".claude/settings.local.json"], { cwd: root });
+    for (const args of [["init", "-q"], ["add", ".claude/settings.local.json"]]) {
+      const result = spawnSync("git", ["-c", "core.excludesFile=/dev/null", ...args], { cwd: root, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    }
     await assert.rejects(() => writeLocalSettings({ sourceRoot: repoRoot, target: root, setupPipeline: "none", optionalSkills: [], dryRun: false }), /settings.local.json is tracked/);
   } finally {
     await fs.rm(root, { recursive: true, force: true });

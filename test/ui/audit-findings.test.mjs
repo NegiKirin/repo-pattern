@@ -67,8 +67,10 @@ test("audit findings identify managed and unmanaged surfaces in stable order", a
     await fs.writeFile(config, JSON.stringify({ workflow: "gstack", runtime: { localSkills: true } }));
     await fs.writeFile(lock, JSON.stringify({ gstack: { status: "failed" } }));
     await fs.writeFile(path.join(target, ".claude", "settings.local.json"), "{}");
-    assert.equal(spawnSync("git", ["init", "--quiet"], { cwd: target }).status, 0);
-    assert.equal(spawnSync("git", ["add", ".claude/settings.local.json"], { cwd: target }).status, 0);
+    for (const args of [["init", "--quiet"], ["add", ".claude/settings.local.json"]]) {
+      const result = spawnSync("git", ["-c", "core.excludesFile=/dev/null", ...args], { cwd: target, encoding: "utf8" });
+      assert.equal(result.status, 0, result.stderr);
+    }
     const report = await auditProject(target);
     assert.equal(report.state, "LEGACY_VENDOR");
     assert.deepEqual(report.findings.map(({ id }) => id), [

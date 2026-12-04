@@ -226,7 +226,7 @@ test("tracked Matt settings reject writes without changing bytes", async () => {
     const file = path.join(target, ".claude/settings.local.json");
     await fs.writeFile(file, "{}\n");
     for (const args of [["init", "-q"], ["add", ".claude/settings.local.json"]]) {
-      const result = spawnSync("git", args, { cwd: target, encoding: "utf8" });
+      const result = spawnSync("git", ["-c", "core.excludesFile=/dev/null", ...args], { cwd: target, encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);
     }
     await assert.rejects(() => writeLocalSettings({ sourceRoot: repoRoot, target, mattPocockSkills: true }), /tracked/);
