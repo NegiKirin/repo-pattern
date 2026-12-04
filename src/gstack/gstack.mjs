@@ -134,7 +134,7 @@ function redactedGstackDiagnostic(error) {
     "gstack output: [redacted].",
     ...(Array.isArray(error.gstackDocumentPaths) ? [`gstack document ownership conflict: ${error.gstackDocumentPaths.map((file) => JSON.stringify(file)).join(", ")}. Preserve user changes and rerun repo-pattern setup.`] : []),
     ...(typeof error.gstackStage === "string" && (GSTACK_SAFE_STAGES.has(error.gstackStage) || /^(?:dependency install|runtime build|Chromium install|Chromium launch|dependencies|(?:browse\/dist\/(?:browse|find-browse)|design\/dist\/design|make-pdf\/dist\/pdf) execution)$/.test(error.gstackStage)) ? [`Failed stage: ${error.gstackStage}. Rerun repo-pattern setup to repair.`] : []),
-    ...(/Missing Linux system libraries/.test(error.message || "") ? ["Missing Linux system libraries. Ask your administrator to install Playwright Chromium prerequisites; no OS packages were installed."] : []),
+    ...(/Missing Linux system libraries/.test(error.message || "") ? ["Missing Linux system libraries. Ask your administrator to install required runtime prerequisites; no OS packages were installed."] : []),
     ...(/^gstack safety skill ownership conflict: \.claude\/skills\//.test(error.message || "") ? ["gstack safety skill ownership conflict. Preserve the foreign skill; resolve ownership before rerunning setup."] : []),
     ...(/^gstack safety skills are missing:/.test(error.message || "") ? ["gstack safety skills are incomplete. Install careful, guard, and freeze together, then rerun setup."] : []),
     ...(/^gstack safety helper is missing required function:/.test(error.message || "") ? ["gstack safety helper is incompatible. Refresh the gstack checkout, then rerun setup."] : []),
@@ -430,11 +430,11 @@ export async function resolveGstackCheckout({
   }
 }
 
-export function gstackSummaryRows(target, planTuneHooks = false, browserStatus = "ready") {
+export function gstackSummaryRows(target, planTuneHooks = false, browserStatus = "unmanaged") {
   return [
     ["Scope", "project-local .claude/skills/gstack"],
     ["Plan-tune hooks", planTuneHooks ? "installed in .claude/settings.json" : "not installed"],
-    ["Status", browserStatus === "skipped" ? "runtime ready; browser skipped" : browserStatus]
+    ["Status", browserStatus === "unmanaged" ? "browser provisioning unmanaged" : browserStatus]
   ];
 }
 
@@ -484,8 +484,8 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
       error.gstackStage ||= "checkout resolution";
       throw error;
     }
-    if (!silent) console.log(`[dry-run] run ${path.join(checkout, "setup")} --local --host claude --no-prefix --no-harness-auto --no-team`);
-    return { status: "dry-run", source: lease.source || "upstream-local", path: checkout, statePath, browserSkipped: process.env.GSTACK_SKIP_PLAYWRIGHT === "1", browserStatus: "not-run" };
+    if (!silent) console.log(`[dry-run] run ${path.join(checkout, "setup")} --local --host claude --no-prefix --no-harness-auto --no-team --no-browser`);
+    return { status: "dry-run", source: lease.source || "upstream-local", path: checkout, statePath, browserStatus: "unmanaged" };
   }
   try {
     try { ensureBun(); }
@@ -508,8 +508,7 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
       await assertNoSymlinkPath(target, path.join(".claude", "skills", root));
     }
     for (const root of publicationRoots) await fs.rm(path.join(target, ".claude", "skills", root), { recursive: true, force: true });
-    const browserSkipped = process.env.GSTACK_SKIP_PLAYWRIGHT === "1";
-    const result = await runUpstreamLocalSetup({ target, checkout, statePath, publicationRoots, browserSkipped });
+    const result = await runUpstreamLocalSetup({ target, checkout, statePath, publicationRoots });
     const autoplanSkill = path.join(target, ".claude", "skills", "autoplan", "SKILL.md");
     const renderedSkill = await fs.realpath(autoplanSkill).catch(() => null);
     const renderRoot = renderedSkill && renderedSkill !== autoplanSkill && !renderedSkill.startsWith(`${checkout}${path.sep}`)
@@ -523,7 +522,7 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
     }
     await writePlanTuneHooks({ target, planTuneHooks, silent });
     const settings = await readJson(settingsFile, {});
-    const runtimeEnv = { GSTACK_ROOT: checkout, GSTACK_STATE_ROOT: result.env.GSTACK_STATE_ROOT, GSTACK_HOME: result.env.GSTACK_HOME, PLAYWRIGHT_BROWSERS_PATH: result.env.PLAYWRIGHT_BROWSERS_PATH };
+    const runtimeEnv = { GSTACK_ROOT: checkout, GSTACK_STATE_ROOT: result.env.GSTACK_STATE_ROOT, GSTACK_HOME: result.env.GSTACK_HOME };
     if (renderRoot) runtimeEnv.GSTACK_USER_RENDER_DIR = renderRoot;
     for (const [key, value] of Object.entries(runtimeEnv)) {
       if (settings.env?.[key] && settings.env[key] !== value) throw new Error(`gstack runtime environment ownership conflict: ${key}`);
@@ -531,16 +530,16 @@ async function setupUpstreamGstack({ target, checkout, statePath, dryRun, planTu
     await writeJson(settingsFile, { ...settings, env: { ...settings.env, ...runtimeEnv } }, { silent });
     const published = (await listSkillRoots(target)).map((root) => path.basename(root)).filter((root) => candidateRoots.includes(root) || !publicationNames.includes(root));
     if (!published.includes("_gstack-command") && !published.includes("autoplan")) throw new Error("gstack upstream setup did not publish skills");
-    const readiness = await validateGstackRuntime(checkout, { browserSkipped });
-    if (!readiness.runtimeValid || !["ready", "skipped"].includes(readiness.browserStatus)) throw new Error("gstack upstream runtime validation failed");
+    const readiness = await validateGstackRuntime(checkout);
+    if (!readiness.runtimeValid) throw new Error("gstack upstream runtime validation failed");
     const manifest = await manifestForPaths(target, published);
     await fs.mkdir(statePath, { recursive: true });
     await writeJson(path.join(statePath, GSTACK_DOCUMENT_MANIFEST), documents, { silent });
     await writeJson(path.join(statePath, GSTACK_UPSTREAM_MANIFEST), manifest, { silent });
-    await writeJson(path.join(statePath, "state.json"), { installOwner: GSTACK_UPSTREAM_OWNER, checkout: path.relative(target, checkout), statePath: path.relative(target, statePath), manifest: GSTACK_UPSTREAM_MANIFEST, wrappers: published.map((root) => path.join(".claude", "skills", root)), browserSkipped, installedAt: new Date().toISOString() }, { silent });
+    await writeJson(path.join(statePath, "state.json"), { installOwner: GSTACK_UPSTREAM_OWNER, checkout: path.relative(target, checkout), statePath: path.relative(target, statePath), manifest: GSTACK_UPSTREAM_MANIFEST, wrappers: published.map((root) => path.join(".claude", "skills", root)), browserStatus: "unmanaged", installedAt: new Date().toISOString() }, { silent });
     await lease.commit();
     await transaction.remove().catch(() => {});
-    return { status: "installed", source: lease.source || "upstream-local", path: checkout, statePath, browserSkipped, browserStatus: readiness.browserStatus };
+    return { status: "installed", source: lease.source || "upstream-local", path: checkout, statePath, browserStatus: "unmanaged" };
   } catch (error) {
     const rollbackErrors = [];
     if (!transaction) {
@@ -599,13 +598,13 @@ export async function validateProjectGstack(target) {
     const documents = await readJson(path.join(statePath, GSTACK_DOCUMENT_MANIFEST), null);
     if (checkoutValid && documents) manifestErrors.push(...await verifyGstackDocuments(checkout, documents, documentDiagnostics));
     if (!documents) { documentDiagnostics.push({ id: "gstack.documents.manifest" }); manifestErrors.push("documents.json: missing upstream document integrity record"); }
-    const runtime = checkoutValid ? await validateGstackRuntime(checkout, { browserSkipped: state?.browserSkipped === true }) : { runtimeValid: false, browserStatus: "missing", runtimeChecks: [] };
+    const runtime = checkoutValid ? await validateGstackRuntime(checkout) : { runtimeValid: false, browserStatus: "unmanaged", runtimeChecks: [] };
     return { checkout, statePath, checkoutValid, stateValid: manifestErrors.length === 0, wrappers: [...new Set((Array.isArray(upstreamManifest.entries) ? upstreamManifest.entries : []).map((entry) => entry?.root).filter((root) => typeof root === "string"))], wrappersValid: manifestErrors.length === 0, assets: [], assetsValid: manifestErrors.length === 0, sidecars: [], sidecarsValid: manifestErrors.length === 0, documentsValid: manifestErrors.length === 0, documentErrors: manifestErrors, documentDiagnostics, documentWarnings: [], ...runtime };
   }
   const checkoutValid = await isValidGstackCheckout(checkout);
   const manifestErrors = ["gstack upstream manifest is missing or invalid"];
   const documentDiagnostics = [{ id: "gstack.upstream.manifest" }];
   const state = await readJson(path.join(statePath, "state.json"), {});
-  const runtime = { runtimeValid: false, browserStatus: "missing", runtimeChecks: [] };
+  const runtime = { runtimeValid: false, browserStatus: "unmanaged", runtimeChecks: [] };
   return { checkout, statePath, checkoutValid, stateValid: false, wrappers: [], wrappersValid: false, assets: [], assetsValid: false, sidecars: [], sidecarsValid: false, documentsValid: false, documentErrors: manifestErrors, documentDiagnostics, documentWarnings: [], ...runtime };
 }

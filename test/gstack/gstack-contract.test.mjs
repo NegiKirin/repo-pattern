@@ -30,20 +30,24 @@ test("gstack runtime paths and diagnostics preserve bounded offline contracts", 
   try {
     assert.equal(GSTACK_RUNTIME_TIMEOUTS.install, 600000);
     assert.equal(GSTACK_RUNTIME_TIMEOUTS.probe, 30000);
-    const inherited = { PATH: "/fixture/bin", BUN_INSTALL: "/inherited/bun", GSTACK_HOME: "/inherited/state" };
+    const inherited = { PATH: "/fixture/bin", BUN_INSTALL: "/inherited/bun", GSTACK_HOME: "/inherited/state", PLAYWRIGHT_BROWSERS_PATH: "/user/playwright", GSTACK_CHROMIUM_PATH: "/user/chromium" };
     const originalEnvironment = { ...inherited };
     assert.deepEqual(runtimeEnvironment(target, inherited), {
       ...inherited,
       BUN_INSTALL: path.join(target, ".repo-pattern-runtime", "bun"),
       GSTACK_ROOT: target,
       GSTACK_HOME: path.join(target, ".repo-pattern-runtime", "state"),
-      PLAYWRIGHT_BROWSERS_PATH: path.join(target, ".repo-pattern-runtime", "chromium"),
       BUN_INSTALL_CACHE_DIR: path.join(target, ".repo-pattern-runtime", "bun-cache"),
       TMPDIR: path.join(target, ".repo-pattern-runtime", "tmp"),
       GSTACK_SETUP_RUNNING: "1",
-      GSTACK_SETUP_SKIP_CSO_BUILD: "1"
+      GSTACK_SETUP_SKIP_CSO_BUILD: "1",
+      PLAYWRIGHT_BROWSERS_PATH: "/user/playwright",
+      GSTACK_CHROMIUM_PATH: "/user/chromium"
     });
     assert.deepEqual(inherited, originalEnvironment);
+    const absent = runtimeEnvironment(target, {});
+    assert.equal(Object.hasOwn(absent, "PLAYWRIGHT_BROWSERS_PATH"), false);
+    assert.equal(Object.hasOwn(absent, "GSTACK_CHROMIUM_PATH"), false);
     assert.throws(() => ensureBun({ run: () => "1.4.1\n" }), /Bun v1.4.2\+ is required/);
     assert.equal(ensureBun({ run: () => "1.4.2\n" }), "bun");
     await fs.writeFile(path.join(target, ".repo-pattern-runtime"), "not a directory");
@@ -72,7 +76,7 @@ test("gstack fixture setup preserves project files and managed status", async ()
     assert.equal(await fs.readFile(path.join(target, "package.json"), "utf8"), packageJson);
     assert.equal(await fs.readFile(path.join(target, "bun.lock"), "utf8"), "preserve\n");
     assert.equal(await fs.readFile(path.join(target, ".claude", "skills", "_gstack-command", "SKILL.md"), "utf8"), "Project-local gstack\n");
-    assert.match(gstackSummaryRows(target, false, "skipped")[2][1], /browser skipped/);
+    assert.equal(gstackSummaryRows(target, false)[2][1], "browser provisioning unmanaged");
     assert.equal(await fs.readFile(path.join(checkout, "SKILL.md"), "utf8"), "Project-local gstack\n");
   } finally {
     process.env.HOME = originalHome;
