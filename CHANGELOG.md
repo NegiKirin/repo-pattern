@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.2.10] - 2026-12-04
+
+### Changed
+
+- Speed up the test suite while preserving setup, CLI, and terminal UI coverage.
+- Expose non-rendering doctor inspection reports with explicit diagnostic metadata while preserving existing command output and repair guidance.
+- Represent audit warnings as structured findings with stable IDs while preserving classifications and legacy rendering.
+
+### Fixed
+
+- Correct V8 coverage aggregation across test processes.
+- Keep doctor inspection read-only by using in-memory Chromium probe HTML, with regression coverage for filesystem safety.
+
 ## [1.2.9] - 2026-12-03
 
 ### Added
