@@ -383,6 +383,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   }
 
   if (usesGstack(setupPipeline)) gstackStatus = await setupGstack({ target, dryRun, planTuneHooks, progress, silent: interactiveSetup, ...(resolveGstackCheckout ? { resolveCheckout: resolveGstackCheckout } : { expectedCommit: GSTACK_UPSTREAM_COMMIT }) });
+  if (gstackStatus?.warnings) setupWarnings.push(...gstackStatus.warnings);
   const gstackFailed = gstackStatus?.status === "failed";
   if (gstackFailed) {
     progress?.failGroup?.("components", "gstack setup");

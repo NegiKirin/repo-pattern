@@ -42,6 +42,7 @@ const originalPath = process.env.PATH;
 try {
 const shim = await installOptionalSkillGitShim(gstackProvisionTarget);
 process.env.PATH = `${shim.shimDir}${path.delimiter}${originalPath || ""}`;
+const summaries = [];
 console.log = () => {};
   await fs.mkdir(path.join(gstackProvisionTarget, ".claude", "rules", "ecc", "typescript"), { recursive: true });
   await fs.writeFile(path.join(gstackProvisionTarget, ".claude", "settings.local.json"), JSON.stringify({
@@ -87,6 +88,8 @@ const fixtureResolver = (options) => resolveGstackCheckout({ ...options, expecte
     setupPipeline: "gstack",
     migrate: true,
     applyRules: true,
+    output: { summary: (title, rows) => summaries.push({ title, rows }) },
+    testHooks: { copyAgentInputHook: () => fs.writeFile(path.join(gstackProvisionTarget, ".claude", "settings.json"), JSON.stringify({ env: { PLAYWRIGHT_BROWSERS_PATH: path.join(gstackProvisionTarget, "custom-browsers") } })) },
     resolveGstackCheckout: fixtureResolver
   });
   const repoConfig = JSON.parse(await fs.readFile(path.join(gstackProvisionTarget, ".repo-pattern", ".repo-pattern.json"), "utf8"));
@@ -96,6 +99,8 @@ const fixtureResolver = (options) => resolveGstackCheckout({ ...options, expecte
   assert.equal(lock.setupPipeline, "gstack");
   assert.equal(lock.gstack.status, "installed");
   assert.equal(lock.gstack.planTuneHooks, false);
+  // protects=custom browser warning reaches setup summary; fails_when=warning metadata is dropped; no_claim=does not verify interactive progress rendering
+  assert.match(JSON.stringify(summaries), /Custom PLAYWRIGHT_BROWSERS_PATH remains configured/);
   for (const sidecar of GSTACK_REVIEW_SIDECARS) {
     assert.equal(await fs.readFile(path.join(gstackProvisionTarget, ".claude", "skills", sidecar), "utf8"), `Fixture ${sidecar}`);
   }
