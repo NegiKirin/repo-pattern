@@ -52,15 +52,18 @@ for (const context of ["linked worktree", "nested target"]) {
     assert.match(installed, /^\/AGENTS\.md$/m);
     assert.doesNotMatch(installed, /\/packages\/app\//);
     const checkout = context === "linked worktree" ? target : root;
-    for (const relative of ["AGENTS.md", "docs/agents/readme.md", "nested/AGENTS.md", "nested/.claude/instructions.md"]) {
+    const nestedDirectory = context === "linked worktree" ? "nested" : "packages/app";
+    const nestedPaths = [`${nestedDirectory}/AGENTS.md`, `${nestedDirectory}/.claude/instructions.md`];
+    for (const relative of ["AGENTS.md", "docs/agents/readme.md", ...nestedPaths]) {
       await fs.mkdir(path.dirname(path.join(checkout, relative)), { recursive: true });
       await fs.writeFile(path.join(checkout, relative), "fixture");
     }
     assert.equal(git(checkout, "check-ignore", "--", "AGENTS.md", "docs/agents/readme.md"), "AGENTS.md\ndocs/agents/readme.md");
-    const nested = spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "--", "nested/AGENTS.md", "nested/.claude/instructions.md"], { cwd: checkout, encoding: "utf8" });
+    const nested = spawnSync("git", ["-c", "core.excludesFile=/dev/null", "check-ignore", "--", ...nestedPaths], { cwd: checkout, encoding: "utf8" });
     assert.equal(nested.status, 1, nested.stderr);
     assert.equal(nested.stdout, "");
-    assert.match(git(checkout, "status", "--porcelain", "--untracked-files=all"), /nested\/AGENTS.md/);
+    const status = git(checkout, "status", "--porcelain", "--untracked-files=all");
+    for (const relative of nestedPaths) assert(status.includes(`?? ${relative}`), status);
     if (context === "linked worktree") {
       assert.equal(exclude, path.resolve(root, git(root, "rev-parse", "--git-path", "info/exclude")));
       assert.equal(git(root, "check-ignore", "--no-index", "--", "AGENTS.md"), "AGENTS.md");
