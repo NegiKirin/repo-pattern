@@ -14,6 +14,7 @@ import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, 
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
+import { setupLocalExcludes, restoreLocalExcludes } from "./local-excludes.mjs";
 
 const TARGET_CLAUDE_MD = "";
 const BASIC_GITIGNORE_LINES = [
@@ -27,16 +28,6 @@ const BASIC_GITIGNORE_LINES = [
   ".env.*",
   "!.env.example",
   "!.env.*.example",
-  "",
-  "# Coding agents: generated or project-local configuration",
-  ".claude/",
-  ".mcp.json",
-  "CLAUDE.md",
-  "AGENTS.md",
-  ".playwright-mcp/",
-  ".repo-pattern-runtime/",
-  ".gstack/",
-  ".impeccable/",
   "",
   "# Local databases",
   "*.sqlite",
@@ -282,6 +273,8 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     hasExtendedSkills: localOptionalSkills.length > 0 || hasPluginOnlySkills,
     renderProgress
   });
+  const localExcludes = await setupLocalExcludes(target, { dryRun });
+  try {
   const provisionSnapshot = await snapshotProvisionState(target, { dryRun });
   let backupRoot = null;
   const lockPath = repoLockPath(target);
@@ -289,7 +282,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   let gstackStatus = null;
   let mcpResult = null;
   let eccWarnings = [];
-  let setupWarnings = [];
+  let setupWarnings = [...localExcludes.warnings];
   try {
     const previousRepoConfig = await readRepoConfig(target, {});
 
@@ -328,12 +321,11 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     await copyGeneratedAttributionHook(sourceRoot, target, { dryRun, silent: interactiveSetup });
     await copyAgentInputHook(sourceRoot, target, { dryRun, silent: interactiveSetup, testHook: testHooks.copyAgentInputHook });
     advanceWorkspace("Writing Claude settings");
-    await appendGitignoreLine(target, ".claude/", { dryRun, silent: interactiveSetup });
-    await writeLocalSettings({ sourceRoot, target, localSettingsEnv, effortLevel, setupPipeline, optionalSkills, mattPocockSkills, dryRun, silent: interactiveSetup });
+    await writeLocalSettings({ sourceRoot, target, localSettingsEnv, effortLevel, setupPipeline, optionalSkills, mattPocockSkills, dryRun, silent: interactiveSetup, sharedIgnore: false });
     advanceWorkspace("Writing local settings");
     await ensureRepoPatternGitignore(target, { dryRun, silent: interactiveSetup });
     advanceWorkspace("Writing workspace state");
-    mcpResult = await generateMcp({ sourceRoot, target, mcpServers, mcpValues, dryRun, progress, silent: interactiveSetup, output: { ...presentation, summary: null } });
+    mcpResult = await generateMcp({ sourceRoot, target, mcpServers, mcpValues, dryRun, progress, silent: interactiveSetup, sharedIgnore: false, output: { ...presentation, summary: null } });
     if (mcpResult.warnings) setupWarnings.push(...mcpResult.warnings);
     workspace?.complete({ detail: dryRun ? "preview" : "completed" });
     eccStatus = usesEcc(setupPipeline) ? await setupEcc({ sourceRoot, target, dryRun, configurePlugin: false, silent: interactiveSetup, output: presentation }) : null;
@@ -471,6 +463,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   const detailedSummary = [
     ["Status", dryRun ? `preview only; ${pending.length ? `${pending.join(", ")} pending` : presentation.style?.("success", "ready") || "ready"}` : pending.length ? `${pending.join(", ")} pending` : presentation.style?.("success", "ready") || "ready"],
     ["Target", target],
+    ...(setupWarnings.length ? [["Warnings", setupWarnings.join("; ")]] : []),
     ["Setup pipeline", setupPipeline],
     ["Pipeline scope", setupPipelineScope(setupPipeline)],
     ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; not installed or downloaded" : mattGuidance[0]]] : []),
@@ -497,5 +490,13 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   else {
     progress?.complete({ detail: dryRun ? "preview" : "completed" });
     presentation.summary?.("Setup complete", detailedSummary, { progress });
+  }
+  } catch (error) {
+    try {
+      await restoreLocalExcludes(localExcludes);
+    } catch (rollbackError) {
+      throw new Error(`${error.message}\nLocal Git excludes rollback failed: ${rollbackError.message}`, { cause: error });
+    }
+    throw error;
   }
 }
