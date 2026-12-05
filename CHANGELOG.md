@@ -1,5 +1,22 @@
 # Changelog
 
+## [1.3.0] - 2026-12-05
+
+### Added
+
+- Install repository-local Git excludes during setup without modifying shared `.gitignore` rules. Managed patterns are anchored at the Git repository root, including when setup targets a subdirectory.
+
+### Changed
+
+- Leave gstack browser provisioning unmanaged. Setup no longer downloads or discovers a browser, and doctor no longer checks browser readiness.
+- Use the published `gitnexus` package for the GitNexus MCP server.
+- Raise the default `autoCompactWindow` to `230000`.
+
+### Fixed
+
+- Remove only known legacy browser path overrides on setup reruns, preserving custom paths and existing browser files.
+- Preserve single-line input in the interactive setup wizard.
+
 ## [1.2.10] - 2026-12-04
 
 ### Changed
