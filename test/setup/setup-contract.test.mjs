@@ -173,6 +173,129 @@ test("setup wizard preserves state pruning, page order, validation, and terminal
   mcpWizard.unmount();
 });
 
+async function withWizardText(kind, fields, values, exercise) {
+  const grouped = kind !== "text";
+  const names = kind === "mcpInputs" ? ["FIRST", "SECOND"]
+    : grouped ? ["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN"] : ["EXAMPLE_TEXT"];
+  const inputs = fields.map((field, index) => ({ name: names[index], label: `example: ${names[index]}`, ...field }));
+  const stateKey = kind === "mcpInputs" ? "mcpValues" : "localSettingsEnv";
+  const completed = [];
+  let wizard;
+  const actFlag = globalThis.IS_REACT_ACT_ENVIRONMENT;
+  globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+  try {
+    await React.act(async () => {
+      wizard = render(React.createElement(SetupWizard, {
+        initialState: { ...initial, mcpValues: {}, localSettingsEnv: {}, [stateKey]: Object.fromEntries(values.map((value, index) => [names[index], value])) },
+        data: { ...data, mcpInputs: () => kind === "mcpInputs" ? inputs : [], localSettings: kind === "mcpInputs" ? [] : inputs },
+        initialPageId: grouped ? kind : `local:${names[0]}`,
+        done: (result) => completed.push(result)
+      }));
+    });
+    const key = (input) => React.act(async () => { wizard.stdin.write(input); });
+    await exercise({ key, frame: wizard.lastFrame, completed, stateKey, names });
+  } finally {
+    try { await React.act(async () => { wizard?.unmount(); }); }
+    finally { globalThis.IS_REACT_ACT_ENVIRONMENT = actFlag; }
+  }
+}
+
+const ENTER = "\r";
+const BACKSPACE = "\b";
+const DELETE = "\u001b[3~";
+const DOWN = "\u001b[B";
+const UP = "\u001b[A";
+
+for (const kind of ["text", "mcpInputs", "modelSettings"]) {
+  test(`${kind} inserts only the first pasted line without submitting`, async () => {
+    // protects=single-line input and separate Enter; no_claim=physical terminal paste modes.
+    const seen = [];
+    await withWizardText(kind, [{ validate: (value) => { seen.push(value); return true; } }], ["saved"], async ({ key, frame }) => {
+      await key("\r\nignored");
+      assert.match(frame(), kind === "mcpInputs" ? /•••••/ : /saved/);
+      await key("one\nignored");
+      await key("two\r\nignored");
+      await key("three\rignored");
+      await key("\nignored");
+      assert.match(frame(), /onetwothree/);
+      assert.doesNotMatch(frame(), /ignored/);
+      assert.deepEqual(seen, []);
+      await key(ENTER);
+      assert.deepEqual(seen, ["onetwothree"]);
+    });
+  });
+
+  test(`${kind} preserves untouched values and submits an accepted clear`, async () => {
+    const seen = [];
+    const field = { initial: "d", defaultValue: "d", validate: (value) => { seen.push(value); return true; } };
+    await withWizardText(kind, [field], ["s"], async ({ key }) => {
+      await key(ENTER);
+      assert.deepEqual(seen, ["s"]);
+    });
+    await withWizardText(kind, [field], [], async ({ key }) => {
+      await key(ENTER);
+      assert.deepEqual(seen, ["s", "d"]);
+    });
+    await withWizardText(kind, [field], ["s"], async ({ key, frame, completed, stateKey, names }) => {
+      await key(BACKSPACE);
+      await key(DELETE);
+      await key(ENTER);
+      assert.deepEqual(seen, ["s", "d", ""]);
+      for (const page of ["Optional external skills", "Choose effort level", "Allow bypass permissions mode", "Commit attribution", "Run setup now?"]) {
+        if (frame().includes(page)) await key(ENTER);
+      }
+      assert.equal(completed[0]?.[stateKey][names[0]], "");
+    });
+  });
+}
+
+for (const kind of ["mcpInputs", "modelSettings"]) {
+  test(`${kind} can retype after repeated deletion on an empty field`, async () => {
+    const seen = [];
+    await withWizardText(kind, [{ validate: (value) => { seen.push(value); return true; } }], [], async ({ key, frame }) => {
+      await key("x");
+      await key(BACKSPACE);
+      await key(BACKSPACE);
+      await key(DELETE);
+      assert.doesNotMatch(frame(), /Cannot read properties/);
+      await key("y");
+      await key(ENTER);
+      assert.deepEqual(seen, ["y"]);
+    });
+  });
+
+  test(`${kind} keeps a cleared draft across arrows and validates it before exit`, async () => {
+    const seen = [];
+    const required = { initial: "d", defaultValue: "d", validate: (value) => { seen.push(value); return value.trim() ? true : "Required"; } };
+    await withWizardText(kind, [required, { initial: "next", defaultValue: "next" }], ["s"], async ({ key, frame, names }) => {
+      await key(BACKSPACE);
+      await key(DOWN);
+      await key(UP);
+      assert.match(frame(), new RegExp(`› ${names[0]}: *[│\\n]`));
+      assert.deepEqual(seen, []);
+      await key(ENTER);
+      assert.match(frame(), /Required/);
+      assert.deepEqual(seen, [""]);
+      await key(DOWN);
+      await key(ENTER);
+      assert.match(frame(), /Required/);
+      assert.match(frame(), new RegExp(`› ${names[0]}:`));
+      assert.deepEqual(seen, ["", ""]);
+      await key(" ");
+      await key(DOWN);
+      await key(ENTER);
+      assert.match(frame(), /Required/);
+      assert.deepEqual(seen, ["", "", " "]);
+      await key(BACKSPACE);
+      await key("fixed");
+      await key(ENTER);
+      await key(ENTER);
+      assert.match(frame(), kind === "mcpInputs" ? /Optional external skills/ : /Choose effort level/);
+      assert.deepEqual(seen, ["", "", " ", "fixed"]);
+    });
+  });
+}
+
 test("setup wizard cancels migration and preserves retry/edit branches", async () => {
   const cancelled = [];
   const migrationWizard = render(React.createElement(SetupWizard, {
