@@ -167,9 +167,18 @@ export function renderEffortOptions(values, active) {
   }));
 }
 
-function display(value, page) {
-  if (!value) return page.placeholder || page.initial || " ";
+function display(value, page, cleared) {
+  if (!value) return cleared ? " " : page.placeholder || page.initial || " ";
   return page.mask ? "•".repeat([...value].length) : value;
+}
+
+function wizardTextValue(saved, field) {
+  return saved ?? (field.initial || field.defaultValue || "");
+}
+
+function validationError(field, value) {
+  const result = field.validate?.(value);
+  return result === true || result === undefined ? undefined : result === false ? "Invalid" : result;
 }
 
 export function WizardShell({ claudeCodeVersion, children }) {
@@ -191,29 +200,32 @@ export function SetupWizard({ initialState, data, done, initialPageId = null }) 
   const [cursor, setCursor] = useState(() => initialPageId === "effort" ? Math.max(0, EFFORT_LEVELS.indexOf(initialState.effortLevel)) : 0);
   const [mcpFieldIndex, setMcpFieldIndex] = useState(0);
   const [modelFieldIndex, setModelFieldIndex] = useState(0);
-  const [buffer, setBuffer] = useState("");
+  const [drafts, setDrafts] = useState({});
   const [error, setError] = useState("");
   const pages = wizardPages(state, data);
   const pageIndex = Math.max(0, pages.findIndex((page) => page.id === pageId));
   const page = pages[pageIndex];
   const renderedChoices = page.options || [];
   const choices = renderedChoices.filter((choice) => !choice.group);
-  const mcpFields = page.kind === "mcpInputs" ? page.fields || [] : [];
-  const modelFields = page.kind === "modelSettings" ? page.fields || [] : [];
-  const activeMcpField = mcpFields[mcpFieldIndex];
-  const activeModelField = modelFields[modelFieldIndex];
-  const current = page.kind === "text"
-    ? (buffer || valueForPage(state, page))
-    : page.kind === "mcpInputs"
-      ? (buffer || state.mcpValues[activeMcpField?.name] || activeMcpField?.defaultValue || "")
-      : page.kind === "modelSettings"
-        ? (buffer || state.localSettingsEnv[activeModelField?.name] || activeModelField?.initial || "")
-        : valueForPage(state, page);
+  const isMcp = page.kind === "mcpInputs";
+  const grouped = isMcp || page.kind === "modelSettings";
+  const fields = grouped ? page.fields : [];
+  const fieldIndex = Math.min(isMcp ? mcpFieldIndex : modelFieldIndex, fields.length - 1);
+  const setFieldIndex = isMcp ? setMcpFieldIndex : setModelFieldIndex;
+  const field = grouped ? fields[fieldIndex] : page;
+  const fieldPage = (entry) => grouped ? { id: `${isMcp ? "mcp" : "local"}:${entry.name}`, name: entry.name } : page;
+  const savedValue = (entry) => isMcp ? state.mcpValues[entry.name]
+    : entry.name ? state.localSettingsEnv[entry.name] : state.attributionConfig.commit;
+  const draftValue = (entry) => drafts[fieldPage(entry).id];
+  const textValue = (entry) => draftValue(entry) ?? wizardTextValue(savedValue(entry), entry);
+  const cleared = (entry) => (draftValue(entry) ?? savedValue(entry)) === "";
+  const editingText = grouped || page.kind === "text";
+  const current = editingText ? textValue(field) : valueForPage(state, page);
   const selectedValues = Array.isArray(current) ? current : [];
   const effortValue = choices[cursor]?.value || current;
   const goBack = () => {
     const previous = pages[previousPageIndex(pages, pageIndex)];
-    setPageId(previous.id); setCursor(pageCursor(previous, state)); setBuffer(""); setError("");
+    setPageId(previous.id); setCursor(pageCursor(previous, state)); setDrafts({}); setError("");
   };
 
   useInput((input, key) => {
@@ -223,39 +235,42 @@ export function SetupWizard({ initialState, data, done, initialPageId = null }) 
     if (page.id === "effort" && key.leftArrow) return setCursor((previous) => nextEffortCursor(previous, "left", choices.length));
     if (page.id === "effort" && key.rightArrow) return setCursor((previous) => nextEffortCursor(previous, "right", choices.length));
     if (key.leftArrow) return goBack();
-    if (page.kind === "text" || page.kind === "mcpInputs" || page.kind === "modelSettings") {
-      const grouped = page.kind === "mcpInputs" || page.kind === "modelSettings";
-      const field = page.kind === "mcpInputs" ? activeMcpField : page.kind === "modelSettings" ? activeModelField : page;
-      const existing = page.kind === "mcpInputs" ? state.mcpValues[field.name] : page.kind === "modelSettings" ? state.localSettingsEnv[field.name] : valueForPage(state, page);
+    if (editingText) {
+      const id = fieldPage(field).id;
       if (grouped && (key.upArrow || key.downArrow)) {
-        const fields = page.kind === "mcpInputs" ? mcpFields : modelFields;
-        const index = page.kind === "mcpInputs" ? mcpFieldIndex : modelFieldIndex;
-        const nextIndex = Math.max(0, Math.min(fields.length - 1, index + (key.upArrow ? -1 : 1)));
-        if (nextIndex === index) return;
-        if (buffer) {
-          const next = updatePage(state, page.kind === "mcpInputs" ? { id: `mcp:${field.name}`, name: field.name } : { id: `local:${field.name}`, name: field.name }, buffer, data);
-          setState(next);
-        }
-        page.kind === "mcpInputs" ? setMcpFieldIndex(nextIndex) : setModelFieldIndex(nextIndex);
-        setBuffer(""); setError(""); return;
+        const nextIndex = Math.max(0, Math.min(fields.length - 1, fieldIndex + (key.upArrow ? -1 : 1)));
+        if (nextIndex !== fieldIndex) { setFieldIndex(nextIndex); setError(""); }
+        return;
       }
-      if (key.backspace || key.delete) return setBuffer((previous) => (previous || existing).slice(0, -1));
+      if (key.backspace || key.delete) {
+        return setDrafts((previous) => {
+          const value = previous[id] ?? current;
+          return value ? { ...previous, [id]: value.slice(0, -1) } : previous;
+        });
+      }
       if (key.return) {
-        const value = buffer || existing || field.initial || field.defaultValue || "";
-        const result = field.validate?.(value);
-        if (result !== true && result !== undefined) return setError(result === false ? "Invalid" : result);
-        const next = updatePage(state, page.kind === "mcpInputs" ? { id: `mcp:${field.name}`, name: field.name } : page.kind === "modelSettings" ? { id: `local:${field.name}`, name: field.name } : page, value, data);
-        if (page.kind === "mcpInputs" && mcpFieldIndex < mcpFields.length - 1) {
-          setState(next); setMcpFieldIndex(mcpFieldIndex + 1); setBuffer(""); setError(""); return;
+        const message = validationError(field, current);
+        if (message !== undefined) return setError(message);
+        let next = updatePage(state, fieldPage(field), current, data);
+        if (grouped && fieldIndex < fields.length - 1) {
+          const { [id]: submitted, ...pending } = drafts;
+          setState(next); setFieldIndex(fieldIndex + 1); setDrafts(pending); setError(""); return;
         }
-        if (page.kind === "modelSettings" && modelFieldIndex < modelFields.length - 1) {
-          setState(next); setModelFieldIndex(modelFieldIndex + 1); setBuffer(""); setError(""); return;
+        for (const [index, entry] of fields.entries()) {
+          if (index === fieldIndex || draftValue(entry) === undefined) continue;
+          const value = draftValue(entry);
+          const message = validationError(entry, value);
+          if (message !== undefined) { setFieldIndex(index); return setError(message); }
+          next = updatePage(next, fieldPage(entry), value, data);
         }
         const nextPages = wizardPages(next, data);
         const nextPage = nextPages[Math.min(pageIndex + 1, nextPages.length - 1)];
-        setState(next); setPageId(nextPage.id); setCursor(pageCursor(nextPage, next)); setBuffer(""); setError(""); return;
+        setState(next); setPageId(nextPage.id); setCursor(pageCursor(nextPage, next)); setDrafts({}); setError(""); return;
       }
-      if (input && !key.ctrl && !key.meta) setBuffer((previous) => previous + input);
+      const firstLine = input.split(/[\r\n]/, 1)[0];
+      if (firstLine && !key.ctrl && !key.meta) {
+        setDrafts((previous) => ({ ...previous, [id]: (previous[id] ?? "") + firstLine }));
+      }
       return;
     }
     if (key.upArrow) return setCursor((previous) => nextMenuCursor(previous, "up", choices.length));
@@ -284,38 +299,36 @@ export function SetupWizard({ initialState, data, done, initialPageId = null }) 
     page.note ? React.createElement(Text, { dimColor: true }, page.note) : null,
     React.createElement(Text, null, " "),
     page.kind === "text"
-      ? React.createElement(Text, { color: current ? "green" : page.placeholder ? "gray" : undefined }, `› ${display(current, page)}`)
-      : page.kind === "mcpInputs"
-        ? React.createElement(Box, { flexDirection: "column" }, ...mcpFields.flatMap((field, index) => {
-          const value = index === mcpFieldIndex ? current : state.mcpValues[field.name] || field.defaultValue || "";
-          const isActive = index === mcpFieldIndex;
+      ? React.createElement(Text, { color: current ? "green" : page.placeholder ? "gray" : undefined }, `› ${display(current, page, cleared(page))}`)
+      : isMcp
+        ? React.createElement(Box, { flexDirection: "column" }, ...fields.flatMap((field, index) => {
+          const value = textValue(field);
+          const isActive = index === fieldIndex;
           const [server, name] = field.label.split(/:\s*/, 2);
           const color = isActive ? "cyan" : undefined;
-          const configured = Boolean(state.mcpValues[field.name]) && !(isActive && buffer);
-          const shownValue = configured
-            ? "•".repeat([...state.mcpValues[field.name]].length)
-            : display(value, { ...field, mask: field.kind === "secret", placeholder: field.placeholder || field.defaultValue });
-          const isPlaceholder = !value && Boolean(field.placeholder || field.defaultValue);
+          const configured = Boolean(savedValue(field)) && draftValue(field) === undefined;
+          const shownValue = display(value, { ...field, mask: configured || field.kind === "secret", placeholder: field.placeholder || field.defaultValue }, cleared(field));
+          const isPlaceholder = !value && !cleared(field) && Boolean(field.placeholder || field.defaultValue);
           return [
             React.createElement(Text, { key: `${field.name}:server` }, `  ${server}:`),
             React.createElement(Text, { key: `${field.name}:name`, color, dimColor: !isActive },
               `${isActive ? "›" : " "} ${name}: `,
               React.createElement(Text, { color: isPlaceholder ? "gray" : value ? "green" : undefined }, shownValue)
             ),
-            index < mcpFields.length - 1 ? React.createElement(Text, { key: `${field.name}:gap` }, " ") : null
+            index < fields.length - 1 ? React.createElement(Text, { key: `${field.name}:gap` }, " ") : null
           ];
         }))
         : page.kind === "modelSettings"
-          ? React.createElement(Box, { flexDirection: "column" }, ...modelFields.flatMap((field, index) => {
-            const value = index === modelFieldIndex ? current : state.localSettingsEnv[field.name] || field.initial || "";
-            const isActive = index === modelFieldIndex;
+          ? React.createElement(Box, { flexDirection: "column" }, ...fields.flatMap((field, index) => {
+            const value = textValue(field);
+            const isActive = index === fieldIndex;
             const color = isActive ? "cyan" : undefined;
-            const shownValue = display(value, field);
+            const shownValue = display(value, field, cleared(field));
             const isPlaceholder = value === field.placeholder;
             return [
               React.createElement(Text, { key: `${field.name}:label`, color, dimColor: !isActive }, `${isActive ? "›" : " "} ${field.name}:`),
               React.createElement(Text, { key: `${field.name}:value` }, "  ", React.createElement(Text, { color: isPlaceholder ? "gray" : value ? "green" : undefined }, shownValue)),
-              index < modelFields.length - 1 ? React.createElement(Text, { key: `${field.name}:gap` }, " ") : null
+              index < fields.length - 1 ? React.createElement(Text, { key: `${field.name}:gap` }, " ") : null
             ];
           }))
       : page.id === "effort"
