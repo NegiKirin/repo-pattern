@@ -3,7 +3,7 @@
     "command": "npx",
     "args": [
       "-y",
-      "@duytransipher/gitnexus",
+      "gitnexus",
       "mcp"
     ],
     "description": "Code knowledge graph, impact analysis, and repository flow exploration"
