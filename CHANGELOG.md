@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.2] - 2026-12-09
+
+### Fixed
+
+- Prevent duplicate React key warnings in the setup wizard when the Project patterns summary spans multiple rows. ([#146](https://github.com/NegiKirin/repo-pattern/pull/146))
+
 ## [1.3.1] - 2026-12-09
 
 ### Added
