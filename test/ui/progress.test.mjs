@@ -1,6 +1,40 @@
 import assert from "node:assert/strict";
 import { createProgressReporter, createSetupProgress } from "../../src/ui/progress.mjs";
 import { test } from "node:test";
+import { render } from "ink-testing-library";
+
+test("interactive setup summary renders all project pattern rows without duplicate keys", (t) => {
+  // protects=terminal summary continuation rows; fails_when=React warns about duplicate keys or an action is missing; no_claim=bundle installation.
+  const actions = [
+    "install .claude/skills/nextjs-pattern",
+    "install .claude/skills/shadcn",
+    "install .claude/rules/nextjs-pattern",
+    "install .claude/rules/shadcn",
+    "install .claude/skills/rust-web-service-pattern",
+    "install .claude/rules/rust-web-service"
+  ];
+  const summary = actions.map((action, index) => [index === 0 ? "Project patterns" : "", action]);
+  const views = [];
+  const progress = createSetupProgress([{ id: "setup", label: "Setup" }], {
+    interactive: true,
+    ansi: true,
+    renderProgress: (view) => views.push(view)
+  });
+
+  progress.complete({ summary });
+  const errors = t.mock.method(console, "error", () => {});
+  const view = render(views.at(-1));
+  try {
+    const frame = view.lastFrame();
+    assert.ok(frame.includes("Project patterns"));
+    for (const action of actions) assert.ok(frame.includes(action), `Missing summary action: ${action}`);
+    const duplicateKeys = errors.mock.calls.filter(({ arguments: [message] }) =>
+      String(message).includes("Encountered two children with the same key"));
+    assert.equal(duplicateKeys.length, 0, "Summary rows must not trigger duplicate React keys");
+  } finally {
+    view.unmount();
+  }
+});
 
 test("progress presentation preserves durable and setup progress contracts", async () => {
   // protects=progress percentages, operation ordering, completion, failure, and empty-plan behavior; fails_when=durable lines or terminal percentages change; no_claim=ANSI rendering or live terminal capability.

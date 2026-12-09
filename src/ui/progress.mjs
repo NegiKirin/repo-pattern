@@ -151,7 +151,7 @@ export function ProgressView({ groups, summary = null, boxed = true }) {
         React.createElement(Text, { color: "yellow" }, ` ${group.label}${group.detail ? ` ${group.detail}` : ""}`)
       )),
     ...(summary ? [React.createElement(Text, { key: "complete", bold: true, color: "cyan" }, "Setup complete")] : []),
-    ...(summary || []).map(([label, value]) => React.createElement(Text, { key: label }, `${label.padEnd(6)}  ${value}`))
+    ...(summary || []).map(([label, value], index) => React.createElement(Text, { key: `summary:${index}` }, `${label.padEnd(6)}  ${value}`))
   ];
   return boxed
     ? React.createElement(Box, { flexDirection: "column", borderStyle: "round", borderColor: "cyan", paddingX: 1 }, ...content)
