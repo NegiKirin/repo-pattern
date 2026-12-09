@@ -210,7 +210,7 @@ export async function setupProject({ sourceRoot, target, mcpServers = [], setupP
     mcpServers: previousOptions?.mcpServers || (mcpServers.length > 0 ? mcpServers : defaultMcpServers),
     ruleMode: previousOptions?.ruleMode || "auto",
     rules: previousOptions?.rules || autoRules,
-    optionalSkills: previousOptions?.optionalSkills || optionalSkills,
+    optionalSkills: previousOptions?.optionalSkills ?? (optionalSkills.length ? optionalSkills : audit.repoPattern?.optionalSkills?.map(({ name }) => name) ?? []),
     mcpValues: persistedMcpValues(generatedMcpValues),
     localSettingsEnv: previousOptions && !needsLocalSettingsPrompt(retryLocalSettingsEnv) ? retryLocalSettingsEnv : promptInitialValues,
     effortLevel: previousOptions?.effortLevel || DEFAULT_EFFORT_LEVEL,

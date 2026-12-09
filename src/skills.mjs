@@ -3,11 +3,12 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { appendGitignoreLine, backupPaths, copyRecursiveWithProgress, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readRepoConfig, readRepoLock, removePath, repoConfigPath, repoLockPath, scanCopyTree, writeJson, writePrivateJson } from "./shared/fs-utils.mjs";
 import { runGitWithProgress } from "./shared/git-progress.mjs";
+import { isLegacyNextSkill, planPatternBundles, publishPatternBundle } from "./project-pattern-bundles.mjs";
 
 
 export const OPTIONAL_SKILL_GROUPS = [
   ["Design and frontend", ["taste", "ui-ux-pro-max", "impeccable", "huashu-design"]],
-  ["Project patterns", ["nextjs-pattern", "fastapi-pattern"]],
+  ["Project patterns", ["nextjs-pattern", "fastapi-pattern", "rust-web-service-pattern"]],
   ["Documentation", ["document-specialist"]],
   ["Terminal workflow", ["herdr"]]
 ];
@@ -82,12 +83,30 @@ export const OPTIONAL_SKILLS = [
   {
     value: "nextjs-pattern",
     label: "nextjs-pattern",
-    description: "Next.js project pattern skill (MIT)",
+    description: "Next.js and shadcn skills and project rules (MIT)",
     source: "https://github.com/NegiKirin/nextjs-pattern.git",
-    revision: "d5b1ac4ea33f6054841ed9d8005ac587ab2a9a5d",
+    revision: "c66683aee5eea41ae999401dd99c9a77c53678e5",
     license: "MIT",
-    installedDirs: ["nextjs-pattern"],
-    destName: "nextjs-pattern"
+    installedDirs: ["nextjs-pattern", "shadcn"],
+    bundle: [
+      { source: "skills/nextjs-pattern", destination: ".claude/skills/nextjs-pattern" },
+      { source: "skills/shadcn", destination: ".claude/skills/shadcn" },
+      { source: "skills/nextjs-pattern/rules/nextjs-pattern", destination: ".claude/rules/nextjs-pattern" },
+      { source: "skills/shadcn/rules/shadcn", destination: ".claude/rules/shadcn" }
+    ]
+  },
+  {
+    value: "rust-web-service-pattern",
+    label: "rust-web-service-pattern",
+    description: "Rust web service skill and project rules (MIT)",
+    source: "https://github.com/NegiKirin/rust-web-service-pattern.git",
+    revision: "db49abab51c8642e143668f4d6760a21b7262fce",
+    license: "MIT",
+    installedDirs: ["rust-web-service-pattern"],
+    bundle: [
+      { include: ["SKILL.md", "references"], destination: ".claude/skills/rust-web-service-pattern" },
+      { source: "rules/rust-web-service", destination: ".claude/rules/rust-web-service" }
+    ]
   },
   {
     value: "fastapi-pattern",
@@ -128,6 +147,7 @@ export function invalidOptionalSkills(skills = []) {
 export function expectedOptionalSkillDirs(optionalSkills = []) {
   return [...new Set(optionalSkills.flatMap((entry) => {
     const skill = knownSkill(entry?.name);
+    if (isLegacyNextSkill(entry, skill)) return ["nextjs-pattern"];
     if (!skill || skill.source !== entry?.source || skill.revision !== entry?.revision || skill.plugin) return [];
     return skill.installedDirs;
   }))].sort();
@@ -343,7 +363,9 @@ export async function applyOptionalSkills({
   progress = null,
   silent = false,
   output = null,
-  skillDefinitions = OPTIONAL_SKILLS
+  skillDefinitions = OPTIONAL_SKILLS,
+  bundlePlan = null,
+  onBundleWrite = null
 }) {
   const known = (value) => skillDefinitions.find((skill) => skill.value === value);
   const selected = normalizeOptionalSkills(skills);
@@ -362,6 +384,12 @@ export async function applyOptionalSkills({
   const localSkills = desired.filter((skill) => !skill.plugin);
   const shouldSyncLocalSkills = reconcile || chosen.some((skill) => !skill.plugin);
   const destRoot = path.join(target, ".claude", "skills");
+  const patterns = bundlePlan ?? await planPatternBundles({ target, definitions: skillDefinitions, selected: desired.map(({ value }) => value), previousSkills, lockedSkills: (await readRepoLock(target, {})).optionalSkills?.appliedSkills || [] });
+  if (dryRun && !silent && !bundlePlan) {
+    for (const { actions } of patterns) {
+      for (const { action, destination } of actions) output?.log?.(`[dry-run] ${action === "install" ? "copy project pattern to" : action} ${destination}`);
+    }
+  }
   if (!reconcile) await writePluginSkillSettings({ target, skills: pluginSkills, dryRun, silent });
 
   const appliedSkills = [];
@@ -376,7 +404,7 @@ export async function applyOptionalSkills({
     });
     const previousLocalSkills = previousSkills.filter((entry) => {
       const skill = knownSkill(entry.name);
-      return skill && !skill.plugin;
+      return skill && !skill.plugin && !skill.bundle;
     });
     for (const skill of previousLocalSkills) {
       for (const dir of skill.installedDirs || []) await removePath(path.join(destRoot, dir), { dryRun, silent });
@@ -384,7 +412,7 @@ export async function applyOptionalSkills({
     if (localSkills.length > 0) {
       await ensureDir(destRoot, { dryRun, silent });
       await ensureRepoPatternGitignore(target, { dryRun, silent });
-      for (const skill of localSkills) {
+      for (const skill of localSkills.filter((entry) => !entry.bundle)) {
         const cacheDir = await syncSkillCache(target, skill, { dryRun, progress, silent, output });
         const installedDirs = await copySkill(skill, cacheDir, destRoot, { dryRun, progress, silent, output });
         appliedSkills.push({ name: skill.value, source: skill.source, revision: skill.revision, license: skill.license, installedDirs });
@@ -395,6 +423,13 @@ export async function applyOptionalSkills({
       } catch (error) {
         if (!["ENOENT", "ENOTEMPTY", "EEXIST"].includes(error.code)) throw error;
       }
+    }
+    for (const bundle of patterns) {
+      const { skill, wanted, actions } = bundle;
+      const needsCopy = actions.some(({ action }) => action === "install" || action === "replace");
+      const cacheDir = needsCopy ? await syncSkillCache(target, skill, { dryRun, progress, silent, output }) : null;
+      const fingerprints = await publishPatternBundle(target, bundle, cacheDir, { dryRun, progress, testHook: onBundleWrite });
+      if (wanted) appliedSkills.push({ name: skill.value, source: skill.source, revision: skill.revision, license: skill.license, installedDirs: skill.installedDirs, fingerprints });
     }
     const repoPatternDir = path.join(target, ".repo-pattern");
     if (dryRun) {

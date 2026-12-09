@@ -9,10 +9,11 @@ import { setupEcc } from "../ecc/ecc.mjs";
 import { GSTACK_UPSTREAM_COMMIT, gstackCheckoutPath, gstackStatePath, setupGstack } from "../gstack/gstack.mjs";
 import { doctorProject } from "../doctor.mjs";
 import { applyEccRules, clearEccRules } from "../ecc/rules.mjs";
-import { appendGitignoreLine, backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, readRepoConfig, removePath, repoConfigPath, repoLockPath, writeIfMissing, writePrivateJson } from "../shared/fs-utils.mjs";
+import { appendGitignoreLine, backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, removePath, repoConfigPath, repoLockPath, writeIfMissing, writePrivateJson } from "../shared/fs-utils.mjs";
 import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, writeClaudeSettings, writeLocalSettings } from "./settings.mjs";
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
+import { planPatternBundles } from "../project-pattern-bundles.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
 import { setupLocalExcludes, restoreLocalExcludes } from "./local-excludes.mjs";
 
@@ -158,7 +159,7 @@ function lockConfig(target, setupPipeline, lock = {}, pipelineStatus = {}, planT
   };
 }
 
-async function snapshotProvisionState(target, { dryRun = false } = {}) {
+async function snapshotProvisionState(target, { dryRun = false, patternRules = false, gstack = false } = {}) {
   if (dryRun) return null;
   const files = [
     path.join(target, "CLAUDE.md"),
@@ -189,13 +190,17 @@ async function snapshotProvisionState(target, { dryRun = false } = {}) {
   const snapshotRoot = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-provision-transaction-"));
   const directories = [
     { path: path.join(target, ".claude", "agents"), snapshot: path.join(snapshotRoot, "agents") },
-    { path: path.join(target, ".claude", "rules", "ecc"), snapshot: path.join(snapshotRoot, "ecc-rules") },
+    { path: path.join(target, ".claude", "rules", ...(patternRules ? [] : ["ecc"])), snapshot: path.join(snapshotRoot, "rules") },
     { path: path.join(target, ".claude", "hooks"), snapshot: path.join(snapshotRoot, "hooks") },
     { path: path.join(target, ".claude", "skills"), snapshot: path.join(snapshotRoot, "skills") },
-    { path: path.join(target, ".repo-pattern", "cache"), snapshot: path.join(snapshotRoot, "cache") }
+    { path: path.join(target, ".repo-pattern", "cache"), snapshot: path.join(snapshotRoot, "cache") },
+    ...(gstack ? [
+      { path: gstackStatePath(target), snapshot: path.join(snapshotRoot, "gstack-state") },
+      { path: path.join(target, ".repo-pattern-runtime"), snapshot: path.join(snapshotRoot, "gstack-runtime") }
+    ] : [])
   ].map((entry) => ({ ...entry, exists: exists(entry.path) }));
   for (const directory of directories) {
-    if (directory.exists) await fs.cp(directory.path, directory.snapshot, { recursive: true, force: true });
+    if (directory.exists) await fs.cp(directory.path, directory.snapshot, { recursive: true, force: true, verbatimSymlinks: true });
   }
   return { snapshots, directories, snapshotRoot };
 }
@@ -204,7 +209,7 @@ async function restoreProvisionState(snapshot) {
   if (!snapshot) return;
   for (const directory of snapshot.directories) {
     await fs.rm(directory.path, { recursive: true, force: true });
-    if (directory.exists) await fs.cp(directory.snapshot, directory.path, { recursive: true, force: true });
+    if (directory.exists) await fs.cp(directory.snapshot, directory.path, { recursive: true, force: true, verbatimSymlinks: true });
   }
   for (const entry of snapshot.snapshots) {
     if (!entry.exists) {
@@ -237,6 +242,11 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   await rejectClaudeSymlink(target, { dryRun });
   const audit = await auditProject(target, { silent: interactiveSetup });
   if (!interactiveSetup) presentation.audit?.(audit);
+
+  const previousRepoConfig = audit.repoPattern || {};
+  const bundlePlan = await planPatternBundles({ target, definitions: OPTIONAL_SKILLS, selected: optionalSkills, previousSkills: previousRepoConfig.optionalSkills || [], lockedSkills: audit.lock?.optionalSkills?.appliedSkills || [] });
+  const bundlePreview = bundlePlan.flatMap(({ actions }) => actions.map(({ action, destination }) => `${action} ${destination}`));
+  const preservePatternRoots = bundlePlan.length > 0;
 
   if (audit.state === "LEGACY_VENDOR" && !migrate) {
     throw new Error("Target has legacy/local Claude runtime surfaces. Re-run setup with --migrate, not --force.");
@@ -275,23 +285,24 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   });
   const localExcludes = await setupLocalExcludes(target, { dryRun });
   try {
-  const provisionSnapshot = await snapshotProvisionState(target, { dryRun });
+  const provisionSnapshot = await snapshotProvisionState(target, { dryRun, patternRules: bundlePlan.length > 0, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline) });
   let backupRoot = null;
   const lockPath = repoLockPath(target);
   let eccStatus = null;
   let gstackStatus = null;
   let mcpResult = null;
   let eccWarnings = [];
-  let setupWarnings = [...localExcludes.warnings];
+  let setupWarnings = [...localExcludes.warnings, ...bundlePreview.filter((entry) => entry.startsWith("preserve ")).map((entry) => `Project pattern: ${entry} (modified or unmanaged)`)];
+  let restoreOnFailure = true;
+  let keepSnapshot = false;
   try {
-    const previousRepoConfig = await readRepoConfig(target, {});
-
     if (audit.state === "LEGACY_VENDOR") {
       backupRoot = await cleanupProject({
         sourceRoot,
         target,
         dryRun,
         preserveGstack: usesGstack(setupPipeline),
+        preservePatternRoots,
         progress,
         silent: interactiveSetup
       });
@@ -346,6 +357,8 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       dryRun,
       reconcile: true,
       previousOptionalSkills: previousRepoConfig.optionalSkills,
+      bundlePlan,
+      onBundleWrite: testHooks.onBundleWrite,
       progress,
       silent: interactiveSetup,
       output: { ...presentation, summary: null, log: null }
@@ -354,33 +367,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       await installHerdrIntegration({ target, dryRun, silent: interactiveSetup });
     }
     if (hasPluginOnlySkills) progress?.completeGroup?.("skills");
-  } catch (error) {
-    progress?.fail({ detail: "failed" });
-    progress?.flush?.();
-    let rollbackResult = "Rollback: completed.";
-    try {
-      await restoreProvisionState(provisionSnapshot);
-    } catch (rollbackError) {
-      rollbackResult = `Rollback: failed — ${rollbackError.message}`;
-      if (!interactiveSetup) presentation.warn?.(`WARN: Provision rollback failed: ${rollbackError.message}`);
-    }
-    if (interactiveSetup) {
-      throw new Error([
-        error.message,
-        rollbackResult,
-        ...(backupRoot ? [`Backup: ${backupRoot}`] : []),
-        `Recovery: rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline}`
-      ].join("\n"));
-    }
-    throw error;
-  } finally {
-    try {
-      await removeProvisionSnapshot(provisionSnapshot);
-    } catch (cleanupError) {
-      if (!interactiveSetup) presentation.warn?.(`WARN: Provision rollback snapshot cleanup failed: ${cleanupError.message}`);
-      else setupWarnings.push(`Provision rollback snapshot cleanup failed: ${cleanupError.message}`);
-    }
-  }
+    restoreOnFailure = bundlePlan.length > 0;
 
   if (usesGstack(setupPipeline)) gstackStatus = await setupGstack({ target, dryRun, planTuneHooks, progress, silent: interactiveSetup, ...(resolveGstackCheckout ? { resolveCheckout: resolveGstackCheckout } : { expectedCommit: GSTACK_UPSTREAM_COMMIT }) });
   if (gstackStatus?.warnings) setupWarnings.push(...gstackStatus.warnings);
@@ -395,6 +382,9 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       : gstackStatus.error.includes("Failed stage: Bun validation")
         ? `Recovery: install Bun v1.4.2+ or rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline} --yes`
         : `Recovery: rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline} --yes and review the safe gstack diagnostic above`;
+    if (restoreOnFailure) {
+      throw new Error([gstackError, ...(gstackStatus.rollbackErrors || []), ...(gstackStatus.recoverySnapshot ? [`gstack recovery snapshot: ${gstackStatus.recoverySnapshot}`] : []), recovery].join("\n"));
+    }
     const currentLock = await readPrivateJson(lockPath, {}, {
       label: ".repo-pattern/.repo-pattern.lock.json",
       parentLabel: ".repo-pattern"
@@ -432,6 +422,34 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   await ensureRepoPatternGitignore(target, { dryRun, silent: interactiveSetup });
 
   if (!dryRun) await doctorProject(target, { updateLock: true, dryRun, silent: interactiveSetup, output: presentation });
+  } catch (error) {
+    if (!restoreOnFailure) throw error;
+    progress?.fail({ detail: "failed" });
+    progress?.flush?.();
+    let rollbackResult = "Rollback: completed.";
+    try {
+      await restoreProvisionState(provisionSnapshot);
+    } catch (rollbackError) {
+      keepSnapshot = true;
+      rollbackResult = `Rollback: failed — ${rollbackError.message}; snapshot: ${provisionSnapshot?.snapshotRoot}`;
+    }
+    if (interactiveSetup || keepSnapshot) {
+      throw new Error([
+        error.message,
+        rollbackResult,
+        ...(backupRoot ? [`Backup: ${backupRoot}`] : []),
+        `Recovery: rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline}`
+      ].join("\n"), { cause: error });
+    }
+    throw error;
+  } finally {
+    try {
+      if (!keepSnapshot) await removeProvisionSnapshot(provisionSnapshot);
+    } catch (cleanupError) {
+      if (!interactiveSetup) presentation.warn?.(`WARN: Provision rollback snapshot cleanup failed: ${cleanupError.message}`);
+      else setupWarnings.push(`Provision rollback snapshot cleanup failed: ${cleanupError.message}`);
+    }
+  }
 
   let commitMsgHook;
   try {
@@ -457,7 +475,9 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       ? "resolve warnings, then run claude"
       : `cd ${shellQuote(target)} && claude`;
   const mattGuidance = ["plugin configured; open a new Claude Code session, then run /mattpocock-skills:setup-matt-pocock-skills manually"];
+  const bundleSummary = bundlePreview.map((entry, index) => [index ? "" : dryRun ? "Project pattern preview" : "Project patterns", entry]);
   const compactSummary = [
+    ...bundleSummary,
     ...(warnings.length > 0 ? [["Warnings", warnings.join("; ")]] : []),
     ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; no files written" : mattGuidance[0]]] : [])
   ];
@@ -467,6 +487,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     ...(setupWarnings.length ? [["Warnings", setupWarnings.join("; ")]] : []),
     ["Setup pipeline", setupPipeline],
     ["Pipeline scope", setupPipelineScope(setupPipeline)],
+    ...bundleSummary,
     ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; not installed or downloaded" : mattGuidance[0]]] : []),
     ...(usesGstack(setupPipeline) ? [["gstack", "installed at .claude/skills/gstack"], ["Plan-tune hooks", planTuneHooks ? "installed in .claude/settings.json" : "not installed"]] : []),
     [dryRun ? "Would write" : "Written", `CLAUDE.md (if missing), .claude/, .mcp.json, .repo-pattern/.repo-pattern.json, .repo-pattern/.repo-pattern.lock.json${optionalSkills.length ? ", optional skill/plugin config" : ""}`],

@@ -126,8 +126,12 @@ Usage:
   repo-pattern setup --mcp context7 --mcp tavily --migrate --yes
   repo-pattern setup --with-skill taste --yes
   repo-pattern setup --with-skill ui-ux-pro-max --yes  # requires Python 3.x
-  repo-pattern setup --with-skill nextjs-pattern --yes
-  repo-pattern setup --with-skills nextjs-pattern,fastapi-pattern --yes
+  repo-pattern setup --with-skill nextjs-pattern --yes  # install or upgrade Next.js and shadcn
+  repo-pattern setup --with-skills nextjs-pattern,rust-web-service-pattern --yes
+
+Project patterns (opt-in, independent of ECC):
+  nextjs-pattern            Next.js and shadcn skills and project rules
+  rust-web-service-pattern Rust web service skill and project rules
 
 Advanced:
   repo-pattern mcp --mcp context7 --mcp tavily

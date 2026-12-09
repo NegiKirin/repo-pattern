@@ -46,7 +46,7 @@ test("MCP server selection and persistence preserve offline workspace contracts"
 
   const groupedSkills = groupedOptionalSkillOptions(OPTIONAL_SKILLS);
   assert.deepEqual(groupedSkills.filter((option) => option.group).map((option) => option.label), ["Design and frontend", "Project patterns", "Documentation", "Terminal workflow"]);
-  assert.deepEqual(groupedSkills.filter((option) => !option.group).map((option) => option.value), ["taste", "ui-ux-pro-max", "impeccable", "huashu-design", "nextjs-pattern", "fastapi-pattern", "document-specialist", "herdr"]);
+  assert.deepEqual(groupedSkills.filter((option) => !option.group).map((option) => option.value), ["taste", "ui-ux-pro-max", "impeccable", "huashu-design", "nextjs-pattern", "fastapi-pattern", "rust-web-service-pattern", "document-specialist", "herdr"]);
 
   // IR-2: protects=explicit zero-item MCP selection stays unconfigured; fails_when=empty selection claims generated servers or successful configuration; no_claim=network execution.
   const emptySelection = await readMcpConfig({ sourceRoot: repoRoot, mcpServers: [] });

@@ -3,7 +3,7 @@ import path from "node:path";
 import { backupPaths, ensureDir, readJson, removePath, writePrivateJson } from "./shared/fs-utils.mjs";
 import { gstackCheckoutPath, isValidGstackCheckout } from "./gstack/gstack.mjs";
 
-export async function cleanupProject({ sourceRoot, target, dryRun = false, preserveGstack = false, progress = null, silent = false }) {
+export async function cleanupProject({ sourceRoot, target, dryRun = false, preserveGstack = false, preservePatternRoots = false, progress = null, silent = false }) {
   if (!silent) {
     progress?.flush?.();
     console.log(`Cleaning target: ${target}`);
@@ -38,8 +38,8 @@ export async function cleanupProject({ sourceRoot, target, dryRun = false, prese
     ".claude/commands",
     ".claude/hooks",
     ".claude/scripts",
-    ".claude/rules",
-    ...(preserveLocalGstack ? [] : [".claude/skills"])
+    ...(preservePatternRoots ? [".claude/rules/ecc"] : [".claude/rules"]),
+    ...(preserveLocalGstack || preservePatternRoots ? [] : [".claude/skills"])
   ];
 
   for (const rel of removeList) {
