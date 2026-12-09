@@ -507,7 +507,8 @@ assert.deepEqual(expectedOptionalSkillDirs([
   {
     name: "nextjs-pattern",
     source: "https://github.com/NegiKirin/nextjs-pattern.git",
-    revision: "d5b1ac4ea33f6054841ed9d8005ac587ab2a9a5d"
+    revision: "d5b1ac4ea33f6054841ed9d8005ac587ab2a9a5d",
+    installedDirs: ["nextjs-pattern"]
   },
   {
     name: "fastapi-pattern",

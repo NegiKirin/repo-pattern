@@ -1,0 +1,296 @@
+import "../fixtures/offline-guard.mjs";
+import { spawnSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { auditProject } from "../../src/audit.mjs";
+import { inspectDoctorProject } from "../../src/doctor.mjs";
+import { provisionProject } from "../../src/setup/provision.mjs";
+import { setupProject } from "../../src/setup/setup.mjs";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import { applyOptionalSkills, groupedOptionalSkillOptions, OPTIONAL_SKILLS } from "../../src/skills.mjs";
+
+test("Project patterns offer Rust and Next.js without a separate shadcn choice", () => {
+  const options = groupedOptionalSkillOptions(OPTIONAL_SKILLS);
+  const start = options.findIndex((option) => option.label === "Project patterns");
+  const end = options.findIndex((option, index) => index > start && option.group);
+  assert.deepEqual(options.slice(start + 1, end).map(({ value }) => value), ["nextjs-pattern", "fastapi-pattern", "rust-web-service-pattern"]);
+  assert.equal(options.some(({ value }) => value === "shadcn"), false);
+});
+
+test("project pattern bundles declare exactly the six required destinations", () => {
+  const destinations = (value) => OPTIONAL_SKILLS.find((skill) => skill.value === value)?.bundle?.map(({ destination }) => destination);
+  assert.deepEqual(destinations("rust-web-service-pattern"), [".claude/skills/rust-web-service-pattern", ".claude/rules/rust-web-service"]);
+  assert.deepEqual(destinations("nextjs-pattern"), [".claude/skills/nextjs-pattern", ".claude/skills/shadcn", ".claude/rules/nextjs-pattern", ".claude/rules/shadcn"]);
+});
+
+test("Next.js preserves a conflicting shadcn rule and does not install any destination", async (t) => {
+  const target = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-conflict-"));
+  t.after(() => fs.rm(target, { recursive: true, force: true }));
+  const conflict = path.join(target, ".claude/rules/shadcn");
+  await fs.mkdir(conflict, { recursive: true });
+  await fs.writeFile(path.join(conflict, "local.md"), "local rule\n");
+
+  await assert.rejects(applyOptionalSkills({ target, skills: ["nextjs-pattern"], reconcile: true, dryRun: true, silent: true }), /conflict.*\.claude\/rules\/shadcn/i);
+  assert.equal(await fs.readFile(path.join(conflict, "local.md"), "utf8"), "local rule\n");
+  await assert.rejects(fs.access(path.join(target, ".claude/skills")), { code: "ENOENT" });
+});
+
+const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
+const next = "nextjs-pattern";
+const rust = "rust-web-service-pattern";
+const fixtureFiles = {
+  [rust]: ["SKILL.md", "references/architecture.md", "rules/rust-web-service/architecture.md"],
+  [next]: ["skills/nextjs-pattern/SKILL.md", "skills/nextjs-pattern/references/architecture.md", "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md", "skills/shadcn/SKILL.md", "skills/shadcn/rules/shadcn/forms.md"]
+};
+
+async function fixtureTarget(t) {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-patterns-"));
+  const target = path.join(root, "project");
+  const bin = path.join(root, "bin");
+  const originalPath = process.env.PATH;
+  t.after(async () => {
+    process.env.PATH = originalPath;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await fs.mkdir(target);
+  await fs.mkdir(bin);
+  for (const [name, files] of Object.entries(fixtureFiles)) {
+    for (const file of [...files, ".git/fixture"]) {
+      const full = path.join(root, name, file);
+      await fs.mkdir(path.dirname(full), { recursive: true });
+      await fs.writeFile(full, `${file}\n`);
+    }
+  }
+  const pins = { [next]: "c66683aee5eea41ae999401dd99c9a77c53678e5", [rust]: "db49abab51c8642e143668f4d6760a21b7262fce" };
+  await fs.writeFile(path.join(bin, "git"), `#!${process.execPath}
+const fs = require('node:fs');
+const path = require('node:path');
+const args = process.argv.slice(2);
+const pins = ${JSON.stringify(pins)};
+const name = path.basename(process.cwd());
+if (pins[name] && args[0] === 'checkout') process.exit(args.at(-1) === pins[name] ? 0 : 1);
+if (pins[name] && args[0] === 'rev-parse' && args.at(-1) === 'HEAD') { console.log(pins[name]); process.exit(0); }
+if (args[0] === 'clone') {
+  const key = Object.keys(pins).find((id) => args.includes('https://github.com/NegiKirin/' + id + '.git'));
+  if (!key) process.exit(97);
+  fs.cpSync(path.join(${JSON.stringify(root)}, key), args.at(-1), { recursive: true });
+  process.exit(0);
+}
+process.exit(require('node:child_process').spawnSync('git', args, { env: { ...process.env, PATH: ${JSON.stringify(originalPath)} }, stdio: 'inherit' }).status ?? 1);
+`, { mode: 0o755 });
+  process.env.PATH = `${bin}${path.delimiter}${originalPath}`;
+  return target;
+}
+
+function setup(target, optionalSkills, options = {}) {
+  return provisionProject({ sourceRoot, target, optionalSkills, setupPipeline: "none", interactiveSetup: true, ...options });
+}
+
+const configPath = ".repo-pattern/.repo-pattern.json";
+const lockPath = ".repo-pattern/.repo-pattern.lock.json";
+const legacyDir = ".claude/skills/nextjs-pattern";
+const legacyPin = "d5b1ac4ea33f6054841ed9d8005ac587ab2a9a5d";
+
+async function seedLegacy(target) {
+  await setup(target, []);
+  const config = JSON.parse(await fs.readFile(path.join(target, configPath), "utf8"));
+  const entry = { name: next, source: "https://github.com/NegiKirin/nextjs-pattern.git", revision: legacyPin, license: "MIT", installedDirs: [next] };
+  await fs.writeFile(path.join(target, configPath), JSON.stringify({ ...config, runtime: { ...config.runtime, localSkills: true }, optionalSkills: [entry] }));
+  await fs.mkdir(path.join(target, legacyDir), { recursive: true });
+  await fs.writeFile(path.join(target, legacyDir, "SKILL.md"), "edited legacy skill\n");
+  await fs.writeFile(path.join(target, legacyDir, "KEEP"), "stale legacy file\n");
+}
+
+const rustDestinations = [".claude/skills/rust-web-service-pattern/SKILL.md", ".claude/skills/rust-web-service-pattern/references/architecture.md", ".claude/rules/rust-web-service/architecture.md"];
+const nextDestinations = [".claude/skills/nextjs-pattern/SKILL.md", ".claude/skills/nextjs-pattern/references/architecture.md", ".claude/skills/shadcn/SKILL.md", ".claude/rules/nextjs-pattern/architecture.md", ".claude/rules/shadcn/forms.md"];
+
+for (const [label, selections, files] of [["Rust", [rust], rustDestinations], ["Next.js", [next], nextDestinations], ["both patterns", [rust, next], [...rustDestinations, ...nextDestinations]]]) {
+  test(`setup installs ${label} under pipeline none and recognizes its managed inventory`, async (t) => {
+    const target = await fixtureTarget(t);
+    await setup(target, selections);
+    for (const file of files) assert.match(await fs.readFile(path.join(target, file), "utf8"), /\.md\n$/);
+    const audit = await auditProject(target);
+    assert.equal(audit.hasOnlyManagedSkills, true);
+    assert.equal(audit.hasOnlyManagedRules, true);
+    const lock = JSON.parse(await fs.readFile(path.join(target, lockPath), "utf8"));
+    assert.deepEqual(lock.optionalSkills.appliedSkills.map(({ name }) => name).sort(), [...selections].sort());
+    assert.equal(lock.optionalSkills.appliedSkills.flatMap(({ fingerprints }) => Object.keys(fingerprints)).length, selections.length === 2 ? 6 : selections[0] === rust ? 2 : 4);
+  });
+}
+
+test("a shadcn skill conflict prevents any legacy bundle replacement", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  const shadcn = path.join(target, ".claude/skills/shadcn");
+  await fs.mkdir(shadcn);
+  await fs.writeFile(path.join(shadcn, "SKILL.md"), "local skill\n");
+  const before = await fs.readFile(path.join(target, lockPath), "utf8");
+  await assert.rejects(setup(target, [next]), /Project pattern conflict: \.claude\/skills\/shadcn/);
+  assert.equal(await fs.readFile(path.join(shadcn, "SKILL.md"), "utf8"), "local skill\n");
+  assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
+  assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), before);
+  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+});
+
+test("CLI replaces edited managed legacy Next.js and retains its backup", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  const cli = spawnSync(process.execPath, [path.join(sourceRoot, "bin/repo-pattern.mjs"), "setup", "--target", target, "--setup-pipeline", "none", "--with-skill", next, "--yes"], { encoding: "utf8" });
+  assert.equal(cli.status, 0, cli.stderr || cli.stdout);
+  await assert.rejects(fs.access(path.join(target, legacyDir, "KEEP")), { code: "ENOENT" });
+  assert.equal(await fs.readFile(path.join(target, legacyDir, "SKILL.md"), "utf8"), "skills/nextjs-pattern/SKILL.md\n");
+  const backups = path.join(target, ".repo-pattern/backups");
+  const backedUp = await Promise.all((await fs.readdir(backups)).map((dir) => fs.readFile(path.join(backups, dir, legacyDir, "KEEP"), "utf8").catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return null;
+  })));
+  assert.ok(backedUp.includes("stale legacy file\n"));
+});
+
+test("CLI dry-run previews legacy replacement and deselection without writing", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  const args = [path.join(sourceRoot, "bin/repo-pattern.mjs"), "setup", "--target", target, "--setup-pipeline", "none", "--dry-run", "--yes"];
+  const readMetadata = () => Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8")));
+  const before = await readMetadata();
+  const preview = spawnSync(process.execPath, [...args, "--with-skills", `${next},${rust}`], { encoding: "utf8" });
+  assert.equal(preview.status, 0, preview.stderr);
+  const nextDirs = [...new Set(nextDestinations.map((file) => file.split("/").slice(0, 3).join("/")))];
+  const rustDirs = [...new Set(rustDestinations.map((file) => file.split("/").slice(0, 3).join("/")))];
+  for (const dir of [...nextDirs, ...rustDirs]) {
+    assert.ok(preview.stdout.includes(`${dir === legacyDir ? "replace" : "install"} ${dir}`), dir);
+    if (dir !== legacyDir) await assert.rejects(fs.access(path.join(target, dir)), { code: "ENOENT" });
+  }
+  assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
+  assert.deepEqual(await readMetadata(), before);
+  await setup(target, [next]);
+  const installed = await readMetadata();
+  const removal = spawnSync(process.execPath, args, { encoding: "utf8" });
+  assert.equal(removal.status, 0, removal.stderr);
+  for (const dir of nextDirs) assert.ok(removal.stdout.includes(`remove ${dir}`), dir);
+  for (const file of nextDestinations) await fs.access(path.join(target, file));
+  assert.deepEqual(await readMetadata(), installed);
+});
+
+test("wizard submission installs the selected Next.js bundle", async (t) => {
+  const target = await fixtureTarget(t);
+  const stdin = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+  const stdout = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
+  const ci = process.env.CI;
+  t.after(() => {
+    if (stdin) Object.defineProperty(process.stdin, "isTTY", stdin); else delete process.stdin.isTTY;
+    if (stdout) Object.defineProperty(process.stdout, "isTTY", stdout); else delete process.stdout.isTTY;
+    if (ci === undefined) delete process.env.CI; else process.env.CI = ci;
+  });
+  delete process.env.CI;
+  Object.defineProperty(process.stdin, "isTTY", { value: true, configurable: true });
+  Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
+  const wizard = (expected) => setupProject({ sourceRoot, target, checkClaude: async () => "2.1.0", output: {}, progressAdapter: { create: () => null }, interactionRunner: async (initial) => {
+    assert.deepEqual(initial.optionalSkills, expected);
+    return { state: { ...initial, optionalSkills: [next] }, controller: { close() {}, renderProgress() {} } };
+  } });
+  await wizard([]);
+  for (const file of nextDestinations) await fs.access(path.join(target, file));
+  await wizard([next]);
+});
+
+test("setup rolls back a failed upgrade after publishing a rule", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  const prior = await Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8")));
+  await assert.rejects(setup(target, [next], { testHooks: { async onBundleWrite(destination) {
+    if (!destination.startsWith(".claude/rules/")) return;
+    assert.equal(await fs.readFile(path.join(target, destination, "architecture.md"), "utf8"), "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md\n");
+    throw new Error("injected rule publish failure");
+  } } }), /injected rule publish failure\nRollback: completed/);
+  assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
+  await assert.rejects(fs.access(path.join(target, ".claude/skills/shadcn")), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+  assert.deepEqual(await Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8"))), prior);
+});
+
+test("CLI-mode provisioning reports the write failure and rollback failure", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  let snapshot;
+  t.after(async () => { if (snapshot) await fs.rm(snapshot, { recursive: true, force: true }); });
+  await assert.rejects(setup(target, [next], { interactiveSetup: false, testHooks: { async onBundleWrite() {
+    const lock = path.join(target, lockPath);
+    await fs.unlink(lock);
+    await fs.mkdir(lock);
+    throw new Error("injected bundle write failure");
+  } } }), (error) => {
+    snapshot = error.message.match(/; snapshot: ([^\n]+)/)?.[1];
+    assert.match(error.message, /injected bundle write failure\nRollback: failed/);
+    assert.ok(snapshot);
+    return true;
+  });
+  await fs.access(path.join(snapshot, "skills", next, "KEEP"));
+});
+
+test("a gstack failure after bundle publication restores prior project patterns and metadata", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedLegacy(target);
+  const metadata = [configPath, lockPath];
+  const before = await Promise.all(metadata.map((file) => fs.readFile(path.join(target, file), "utf8")));
+  let bundleWasPublished = false;
+  await assert.rejects(setup(target, [next], { setupPipeline: "gstack", resolveGstackCheckout: async () => {
+    bundleWasPublished = (await fs.readFile(path.join(target, ".claude/rules/shadcn/forms.md"), "utf8")).endsWith("forms.md\n");
+    throw new Error("injected gstack checkout failure");
+  } }), /gstack setup failed:.*Failed stage: checkout resolution.*Rollback: completed/s);
+  assert.equal(bundleWasPublished, true);
+  assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
+  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+  assert.deepEqual(await Promise.all(metadata.map((file) => fs.readFile(path.join(target, file), "utf8"))), before);
+});
+
+test("Doctor accepts pattern rule siblings but rejects unlisted ECC rule packs", async (t) => {
+  const target = await fixtureTarget(t);
+  await setup(target, [next]);
+  const lockFile = path.join(target, lockPath);
+  const lock = JSON.parse(await fs.readFile(lockFile, "utf8"));
+  await fs.writeFile(lockFile, JSON.stringify({ ...lock, ecc: { ...lock.ecc, appliedRules: ["common"] } }));
+  const ecc = path.join(target, ".claude/rules/ecc");
+  await fs.mkdir(path.join(ecc, "common"), { recursive: true });
+  const rulesOnly = async () => (await inspectDoctorProject(target)).checks.find(({ id }) => id === "ecc.rules-only").ok;
+  assert.equal(await rulesOnly(), true);
+  await fs.mkdir(path.join(ecc, "local"));
+  assert.equal(await rulesOnly(), false);
+  await fs.rm(ecc, { recursive: true });
+  await fs.writeFile(ecc, "not a directory\n");
+  assert.equal(await rulesOnly(), false);
+});
+
+test("Doctor identifies a missing managed pattern rule directory", async (t) => {
+  const target = await fixtureTarget(t);
+  await setup(target, [rust]);
+  const destination = ".claude/rules/rust-web-service";
+  await fs.rm(path.join(target, destination), { recursive: true });
+  const { checks } = await inspectDoctorProject(target);
+  assert.ok(checks.some(({ ok, label }) => !ok && label.includes(destination)));
+});
+
+test("rollback preserves relative links in unrelated rules", async (t) => {
+  const target = await fixtureTarget(t);
+  const rules = path.join(target, ".claude/rules/local");
+  await fs.mkdir(rules, { recursive: true });
+  await fs.writeFile(path.join(rules, "local.md"), "local\n");
+  const link = path.join(rules, "link.md");
+  await fs.symlink("local.md", link);
+  await assert.rejects(setup(target, [rust], { migrate: true, testHooks: { onBundleWrite() { throw new Error("stop after write"); } } }), /stop after write/);
+  assert.equal(await fs.readlink(link), "local.md");
+});
+
+test("deselection removes unchanged destinations and reports modified destinations", async (t) => {
+  const target = await fixtureTarget(t);
+  await setup(target, [next]);
+  await fs.writeFile(path.join(target, ".claude/skills/shadcn/SKILL.md"), "user edit\n");
+  const summaries = [];
+  await setup(target, [], { progressAdapter: { create: () => ({ complete: (result) => summaries.push(result.summary) }) } });
+  assert.match(JSON.stringify(summaries), /preserve .claude\/skills\/shadcn/);
+  assert.equal(await fs.readFile(path.join(target, ".claude/skills/shadcn/SKILL.md"), "utf8"), "user edit\n");
+  for (const dir of [legacyDir, ".claude/rules"]) await assert.rejects(fs.access(path.join(target, dir)), { code: "ENOENT" });
+});

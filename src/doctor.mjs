@@ -9,6 +9,7 @@ import { applyPlanTuneHooks, validateProjectGstack } from "./gstack/gstack.mjs";
 import { isValidEccAgentProvenance, verifyAgentInventory } from "./ecc/rules.mjs";
 import { claudeVersionSupportsUserScope } from "./setup/bypass-permissions.mjs";
 import { printDoctor } from "./ui/reports.mjs";
+import { OPTIONAL_SKILLS } from "./skills.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -38,7 +39,11 @@ async function addEccChecks(check, audit, lock, target) {
   if (managedRulesClaimed) {
     const existingRules = new Set(audit.eccRulePackDirs || []);
     check(appliedRules.length > 0, ".repo-pattern/.repo-pattern.lock.json ecc.appliedRules lists synced ECC rule packs", { id: "ecc.applied-rules", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.lock });
-    check(audit.hasOnlyEccRulesDir, ".claude/rules/ecc contains only ECC-managed project rules", { id: "ecc.rules-only", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
+    const entries = await fs.readdir(path.join(target, ".claude", "rules", "ecc"), { withFileTypes: true }).catch((error) => {
+      if (error.code === "ENOTDIR" || error.code === "ENOENT") return null;
+      throw error;
+    });
+    check(entries !== null && entries.every((entry) => entry.isDirectory() && appliedRules.includes(entry.name)), ".claude/rules/ecc contains only ECC-managed project rules", { id: "ecc.rules-only", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
     check(audit.hasClaudeEccRulesDir && existingRules.size > 0, ".claude/rules/ecc contains synced ECC rule pack directories", { id: "ecc.rules-present", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
     check(appliedRules.every((rule) => existingRules.has(rule)), "all locked ECC rule packs exist under .claude/rules/ecc", { id: "ecc.rules-match", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
   }
@@ -155,7 +160,7 @@ async function collectDoctorReport(target, verbose) {
 
   const lock = await readRepoLock(target, {});
   const allowSourceSkills = audit.repoPattern?.mode === "template";
-  const managedSkills = audit.repoPattern?.runtime?.localSkills === true && Array.isArray(audit.repoPattern?.optionalSkills) && audit.hasOnlyManagedSkills;
+  const managedSkills = audit.repoPattern?.runtime?.localSkills === true && Array.isArray(audit.repoPattern?.optionalSkills) && audit.expectedSkillDirs.length > 0 && audit.hasAllExpectedSkills;
   const workspaceCheck = (condition, label, id, repair = REPAIRS.runtime, reason = "An unexpected Claude runtime path is present or required workspace metadata is missing.") => check(condition, label, { id, group: "Workspace", reason, repair });
   workspaceCheck(!audit.hasClaudeSkillsDir || allowSourceSkills || audit.hasRepoPatternJson, ".claude/skills is preserved for initialized repo-pattern projects", "workspace.skills-preserved");
   workspaceCheck(!audit.hasClaudeCommandsDir, ".claude/commands does not exist", "workspace.commands-absent");
@@ -184,6 +189,16 @@ async function collectDoctorReport(target, verbose) {
   workspaceCheck(["ecc-native", "gstack", "ecc-gstack", "none"].includes(repoPattern.workflow), ".repo-pattern/.repo-pattern.json workflow is ecc-native, gstack, ecc-gstack, or none", "metadata.workflow", REPAIRS.metadata, "Repo-pattern metadata does not declare a supported setup workflow.");
   workspaceCheck(repoPattern.runtime?.localSkills === false || managedSkills, ".repo-pattern/.repo-pattern.json runtime.localSkills=false unless optional skills are managed", "metadata.local-skills", REPAIRS.metadata, "Repo-pattern metadata is missing or does not describe a supported setup.");
   if (managedSkills) workspaceCheck(audit.hasClaudeSkillsDir, ".claude/skills exists for managed optional skills", "workspace.skills-managed");
+  for (const skill of OPTIONAL_SKILLS.filter((entry) => entry.bundle)) {
+    if (!Array.isArray(repoPattern.optionalSkills) || !repoPattern.optionalSkills.some((entry) => entry?.name === skill.value && entry.source === skill.source && entry.revision === skill.revision)) continue;
+    for (const { destination } of skill.bundle) {
+      const installed = await fs.lstat(path.join(target, destination)).catch((error) => {
+        if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;
+        throw error;
+      });
+      workspaceCheck(installed?.isDirectory() === true, `${destination} exists for ${skill.value}`, `patterns.${destination}`, REPAIRS.metadata);
+    }
+  }
   workspaceCheck(repoPattern.runtime?.localCommands === false, ".repo-pattern/.repo-pattern.json runtime.localCommands=false", "metadata.local-commands", REPAIRS.metadata, "Repo-pattern metadata is missing or does not describe a supported setup.");
   workspaceCheck(repoPattern.runtime?.localHooks === false, ".repo-pattern/.repo-pattern.json runtime.localHooks=false", "metadata.local-hooks", REPAIRS.metadata, "Repo-pattern metadata is missing or does not describe a supported setup.");
   workspaceCheck(repoPattern.runtime?.localScripts === false, ".repo-pattern/.repo-pattern.json runtime.localScripts=false", "metadata.local-scripts", REPAIRS.metadata, "Repo-pattern metadata is missing or does not describe a supported setup.");

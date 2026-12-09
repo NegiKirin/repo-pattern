@@ -2,7 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { exists, isTracked, readJson, readRepoConfig, readRepoLock } from "./shared/fs-utils.mjs";
 import { validateProjectGstack } from "./gstack/gstack.mjs";
-import { expectedOptionalSkillDirs } from "./skills.mjs";
+import { expectedOptionalSkillDirs, OPTIONAL_SKILLS } from "./skills.mjs";
 
 const HARDCODED_PATH_RE = /"\/home\/|"\/Users\/|"[A-Za-z]:\\\\/;
 const GENERATED_ATTRIBUTION_HOOK_SOURCE = "generated-attribution-removal";
@@ -80,7 +80,7 @@ export function buildAuditFindings(audit) {
     [audit.hasClaudeCommandsDir, "workspace.commands-present", ".claude/commands present"],
     [audit.hasClaudeHooksDir, "workspace.hooks-present", ".claude/hooks present"],
     [audit.hasClaudeScriptsDir, "workspace.scripts-present", ".claude/scripts present"],
-    [audit.hasClaudeRulesDir && !audit.hasOnlyEccRulesDir, "rules.non-ecc", "non-ECC .claude/rules present"],
+    [audit.hasClaudeRulesDir && !(audit.hasOnlyManagedRules ?? audit.hasOnlyEccRulesDir), "rules.non-ecc", "unmanaged .claude/rules present"],
     [audit.hasClaudeEccRulesDir && !audit.hasManagedEccRules, "ecc.rules-unmanaged", ".claude/rules/ecc is not repo-pattern-managed"],
     [audit.hasManagedEccAgents && !audit.hasClaudeAgentsDir, "ecc.agents-missing", ".claude/agents is missing for repo-pattern-managed ECC agents"],
     [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
@@ -112,6 +112,17 @@ export async function auditProject(target, { output = null, silent = false } = {
   const eccRulesDir = path.join(target, ".claude", "rules", "ecc");
   const hasClaudeEccRulesDir = exists(eccRulesDir);
   const eccRulePackDirs = await listDirNames(eccRulesDir);
+  const rulesRoot = path.dirname(eccRulesDir);
+  const patternRules = OPTIONAL_SKILLS.flatMap((skill) => {
+    if (!skill.bundle || !lock.optionalSkills?.appliedSkills?.some((entry) => entry.name === skill.value && entry.source === skill.source && entry.revision === skill.revision && entry.fingerprints)) return [];
+    return skill.bundle.filter(({ destination }) => destination.startsWith(".claude/rules/")).map(({ destination }) => path.basename(destination));
+  });
+  const ruleEntries = await fs.readdir(rulesRoot, { withFileTypes: true }).catch((error) => {
+    if (error.code === "ENOENT") return [];
+    if (error.code === "ENOTDIR") return null;
+    throw error;
+  });
+  const hasOnlyManagedRules = ruleEntries?.every((entry) => entry.isDirectory() && (entry.name === "ecc" || patternRules.includes(entry.name))) ?? false;
   const agentsDir = path.join(target, ".claude", "agents");
   const hasClaudeAgentsDir = exists(agentsDir);
   const agentEntries = await listDirNames(agentsDir);
@@ -142,6 +153,8 @@ export async function auditProject(target, { output = null, silent = false } = {
     agentEntries,
     hasManagedEccAgents: lock.ecc?.agentsSyncedBy === "repo-pattern-auto-cache" || (lock.ecc?.appliedAgents || []).length > 0,
     hasOnlyEccRulesDir: await isOnlyEccRulesDir(target),
+    hasOnlyManagedRules,
+    hasAllExpectedSkills: expectedSkillDirs.every((name) => actualSkillDirs.includes(name)),
     hasManagedEccRules: lock.ecc?.rulesSyncedBy === "repo-pattern-auto-cache" || (lock.ecc?.appliedRules || []).length > 0,
     hasClaudeEccRulesDir,
     eccRulePackDirs,
