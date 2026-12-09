@@ -273,6 +273,16 @@ test("Doctor identifies a missing managed pattern rule directory", async (t) => 
   assert.ok(checks.some(({ ok, label }) => !ok && label.includes(destination)));
 });
 
+test("legacy migration installs Rust without removing unrelated project rules", async (t) => {
+  const target = await fixtureTarget(t);
+  const local = path.join(target, ".claude/rules/local");
+  await fs.mkdir(local, { recursive: true });
+  await fs.writeFile(path.join(local, "local.md"), "local rule\n");
+  await setup(target, [rust], { migrate: true });
+  assert.equal(await fs.readFile(path.join(local, "local.md"), "utf8"), "local rule\n");
+  for (const file of rustDestinations) await fs.access(path.join(target, file));
+});
+
 test("rollback preserves relative links in unrelated rules", async (t) => {
   const target = await fixtureTarget(t);
   const rules = path.join(target, ".claude/rules/local");

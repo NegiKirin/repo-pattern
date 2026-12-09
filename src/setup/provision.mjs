@@ -246,7 +246,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   const previousRepoConfig = audit.repoPattern || {};
   const bundlePlan = await planPatternBundles({ target, definitions: OPTIONAL_SKILLS, selected: optionalSkills, previousSkills: previousRepoConfig.optionalSkills || [], lockedSkills: audit.lock?.optionalSkills?.appliedSkills || [] });
   const bundlePreview = bundlePlan.flatMap(({ actions }) => actions.map(({ action, destination }) => `${action} ${destination}`));
-  const preservePatternRoots = bundlePlan.some(({ actions }) => actions.some(({ action }) => action !== "install"));
+  const preservePatternRoots = bundlePlan.length > 0;
 
   if (audit.state === "LEGACY_VENDOR" && !migrate) {
     throw new Error("Target has legacy/local Claude runtime surfaces. Re-run setup with --migrate, not --force.");
