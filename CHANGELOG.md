@@ -1,5 +1,17 @@
 # Changelog
 
+## [1.3.1] - 2026-12-09
+
+### Added
+
+- Add the opt-in `rust-web-service-pattern` skill and its project rules. Expand `nextjs-pattern` to install both Next.js and shadcn skills and rule sets. Both bundles work without ECC, including with `--setup-pipeline none`. ([#144](https://github.com/NegiKirin/repo-pattern/pull/144))
+- Show project-pattern install, replacement, and removal paths in `--dry-run` without writing files. Doctor reports missing managed bundle directories.
+
+### Fixed
+
+- Back up and replace repo-pattern-managed legacy Next.js installs, even when edited. Keep modified or unmanaged destinations outside that exception, preserve unrelated rules during migration, and roll back skills, rules, and setup metadata if bundle setup fails.
+- Restore saved optional skill selections in the wizard. Noninteractive setup still uses only the selections passed on the current invocation.
+
 ## [1.3.0] - 2026-12-05
 
 ### Added
