@@ -73,7 +73,9 @@ Add other `--mcp` flags for any servers you want to keep; the list replaces the 
 
 Setup adds the MCP server and three lifecycle hooks to the target project and removes matching Hindsight hooks and the installer’s `hindsight` MCP registration from Claude Code user scope. This stops that global wiring from running in other projects. The runtime and its preset in `~/.hindsight/coding-agent.json` remain shared across projects. The preset enables session retention, Git commit-message ingestion, and codebase surveys. Automatic reflect runs on the first prompt; Hindsight ignores `autoInjectEveryTurns` in reflect mode.
 
-Open a new Claude Code session in the target and check `/mcp` and `/hooks`. To remove the managed project wiring, rerun `setup` without selecting Hindsight. This does not uninstall the runtime or restore user-scope wiring. The standalone `mcp` command only generates MCP configuration; use `setup` to install or migrate Hindsight.
+Setup also downloads `hindsight-coding-agent` and `hindsight-coding-agent-setup` from the [upstream Hindsight `main` branch](https://github.com/hindsightai/hindsight/tree/main/hindsight-integrations/coding-agents/skill) into the target project's `.claude/skills/`. Only after both project copies are in place does setup remove matching installer-owned copies from `~/.claude/skills/`. If a same-named user skill cannot be verified or an existing project skill differs from upstream, setup stops without overwriting it. Move the conflicting skill before retrying. This download tracks `main`, not a pinned release; review the downloaded `SKILL.md` files before invoking the skills.
+
+Open a new Claude Code session in the target and check `/mcp`, `/hooks`, and `/skills`. To remove the managed project wiring, rerun `setup` without selecting Hindsight. This leaves project skills and the shared runtime in place and does not restore user-scope wiring. The standalone `mcp` command only generates MCP configuration; use `setup` to install or migrate Hindsight.
 
 ## Regenerate MCP configuration
 

@@ -6,6 +6,7 @@ import path from "node:path";
 import { isDeepStrictEqual, promisify } from "node:util";
 import { readPrivateJson, writePrivateJson } from "../shared/fs-utils.mjs";
 import { readMcpConfig } from "../mcp.mjs";
+import { installerUserSkills, installProjectSkills, removeInstallerUserSkills } from "./hindsight-skills.mjs";
 
 const PACKAGE = "@vectorize-io/hindsight-coding-agents";
 const INSTALL_VERSION = "0.9.1";
@@ -211,7 +212,7 @@ async function rollback(changes) {
   return failed;
 }
 
-export async function configureHindsight({ home = os.homedir(), install = installRuntime } = {}) {
+export async function configureHindsight({ target, home = os.homedir(), install = installRuntime, fetchSkill = fetch } = {}) {
   const dist = path.join(home, RUNTIME, "dist");
   const specs = [
     [".hindsight/coding-agent.json", (config) => ({ ...config, ...PRESET })],
@@ -232,6 +233,8 @@ export async function configureHindsight({ home = os.homedir(), install = instal
     original.forEach(({ before, update }) => update(before));
     let current = original;
     if (!await runtimeVersion(dist)) {
+      stage = "check existing user skills before installing runtime";
+      await installerUserSkills(home, path.dirname(dist));
       stage = "install runtime (check npx and rerun setup)";
       installerRan = true;
       try {
@@ -252,6 +255,10 @@ export async function configureHindsight({ home = os.homedir(), install = instal
       await writePrivateJson(entry.file, entry.after, { label: entry.label, parentLabel: path.dirname(entry.label) });
       writes.push(entry);
     }
+    stage = "install project companion skills";
+    await installProjectSkills(target, fetchSkill);
+    stage = "remove installer-owned user skills";
+    await removeInstallerUserSkills(await installerUserSkills(home, path.dirname(dist)));
   } catch (error) {
     const failed = [...await rollback(writes), ...await rollback(installerChanges)];
     const detail = typeof error.message === "string" && error.message.startsWith("Hindsight:") ? ` ${error.message}` : "";
