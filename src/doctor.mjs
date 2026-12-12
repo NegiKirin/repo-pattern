@@ -52,7 +52,7 @@ async function addEccChecks(check, audit, lock, target) {
   if (managedAgentsClaimed) {
     check(audit.hasClaudeAgentsDir, ".claude/agents exists for managed ECC agents", { id: "ecc.agents-present", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
     check(isValidEccAgentProvenance(lock.ecc), ".repo-pattern/.repo-pattern.lock.json ECC agent provenance and manifest are valid", { id: "ecc.agents-provenance", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.lock });
-    check(await verifyAgentInventory(path.join(target, ".claude", "agents"), appliedAgents), ".claude/agents exactly matches the locked ECC SHA-256 manifest", { id: "ecc.agents-match", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
+    check(await verifyAgentInventory(path.join(target, ".claude", "agents"), appliedAgents, lock.gitnexus?.agents), ".claude/agents exactly matches the locked ECC SHA-256 manifest", { id: "ecc.agents-match", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
   }
 }
 

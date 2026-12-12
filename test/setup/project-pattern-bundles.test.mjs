@@ -73,7 +73,7 @@ const pins = ${JSON.stringify(pins)};
 const name = path.basename(process.cwd());
 if (pins[name] && args[0] === 'checkout') process.exit(args.at(-1) === pins[name] ? 0 : 1);
 if (pins[name] && args[0] === 'rev-parse' && args.at(-1) === 'HEAD') { console.log(pins[name]); process.exit(0); }
-if (args[0] === 'clone') {
+if (args[0] === 'clone' && !args.includes('https://github.com/abhigyanpatwari/GitNexus.git')) {
   const key = Object.keys(pins).find((id) => args.includes('https://github.com/NegiKirin/' + id + '.git'));
   if (!key) process.exit(97);
   fs.cpSync(path.join(${JSON.stringify(root)}, key), args.at(-1), { recursive: true });

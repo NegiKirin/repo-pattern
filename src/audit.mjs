@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import path from "node:path";
 import { exists, isTracked, readJson, readRepoConfig, readRepoLock } from "./shared/fs-utils.mjs";
+import { verifyAgentInventory } from "./ecc/ecc-agent-manifest.mjs";
 import { validateProjectGstack } from "./gstack/gstack.mjs";
 import { expectedOptionalSkillDirs, OPTIONAL_SKILLS } from "./skills.mjs";
 
@@ -83,7 +84,7 @@ export function buildAuditFindings(audit) {
     [audit.hasClaudeRulesDir && !(audit.hasOnlyManagedRules ?? audit.hasOnlyEccRulesDir), "rules.non-ecc", "unmanaged .claude/rules present"],
     [audit.hasClaudeEccRulesDir && !audit.hasManagedEccRules, "ecc.rules-unmanaged", ".claude/rules/ecc is not repo-pattern-managed"],
     [audit.hasManagedEccAgents && !audit.hasClaudeAgentsDir, "ecc.agents-missing", ".claude/agents is missing for repo-pattern-managed ECC agents"],
-    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
+    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents && !audit.hasOnlyGitNexusAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
   ].filter(([bad]) => bad).map(([, id, message]) => ({ id, severity: "warning", message }));
 }
 
@@ -105,6 +106,7 @@ export async function auditProject(target, { output = null, silent = false } = {
   const actualSkillDirs = await listDirNames(skillsRoot);
   const expectedSkillDirs = [
     ...expectedOptionalSkillDirs(repoPattern?.optionalSkills || []),
+    ...(Array.isArray(lock.gitnexus?.skills) ? lock.gitnexus.skills.filter((name) => typeof name === "string") : []),
     ...(gstack?.wrappers || []).map((wrapper) => path.relative(skillsRoot, path.join(target, wrapper)).split(path.sep)[0]),
     ...(usesGstack ? ["gstack"] : [])
   ].sort();
@@ -150,6 +152,7 @@ export async function auditProject(target, { output = null, silent = false } = {
     hasClaudeScriptsDir: exists(path.join(target, ".claude", "scripts")),
     hasClaudeRulesDir: exists(path.join(target, ".claude", "rules")),
     hasClaudeAgentsDir,
+    hasOnlyGitNexusAgents: hasClaudeAgentsDir && await verifyAgentInventory(agentsDir, lock.gitnexus?.agents),
     agentEntries,
     hasManagedEccAgents: lock.ecc?.agentsSyncedBy === "repo-pattern-auto-cache" || (lock.ecc?.appliedAgents || []).length > 0,
     hasOnlyEccRulesDir: await isOnlyEccRulesDir(target),

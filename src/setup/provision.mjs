@@ -13,6 +13,7 @@ import { appendGitignoreLine, backupPaths, copyRecursive, ensureDir, ensureRepoP
 import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, writeClaudeSettings, writeLocalSettings } from "./settings.mjs";
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 import { checkHindsightProjectMcp, configureHindsight } from "./hindsight.mjs";
+import { installGitNexusAssets, removeGitNexusUserSkills } from "./gitnexus-assets.mjs";
 import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
 import { planPatternBundles } from "../project-pattern-bundles.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
@@ -415,11 +416,16 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     throw new Error([gstackError, recovery].join("\n"));
   }
 
+  const installGitNexus = !dryRun && mcpServers.includes("gitnexus");
+  if (installGitNexus) restoreOnFailure = true;
+  const gitnexus = installGitNexus
+    ? await installGitNexusAssets({ target, checkout: testHooks.gitnexus?.checkout })
+    : null;
   const currentLock = await readPrivateJson(lockPath, {}, {
     label: ".repo-pattern/.repo-pattern.lock.json",
     parentLabel: ".repo-pattern"
   });
-  await writePrivateJson(lockPath, lockConfig(target, setupPipeline, currentLock, { ecc: eccStatus, gstack: gstackStatus }, planTuneHooks), {
+  await writePrivateJson(lockPath, lockConfig(target, setupPipeline, { ...currentLock, ...(gitnexus ? { gitnexus } : {}) }, { ecc: eccStatus, gstack: gstackStatus }, planTuneHooks), {
     dryRun,
     label: ".repo-pattern/.repo-pattern.lock.json",
     parentLabel: ".repo-pattern",
@@ -429,6 +435,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
 
   if (!dryRun) await doctorProject(target, { updateLock: true, dryRun, silent: interactiveSetup, output: presentation });
   if (hindsightEnabled && !dryRun) await configureHindsight({ ...testHooks.hindsight, target });
+  if (installGitNexus) await removeGitNexusUserSkills(testHooks.gitnexus?.configDir, target);
   } catch (error) {
     if (!restoreOnFailure) throw error;
     progress?.fail({ detail: "failed" });
