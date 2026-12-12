@@ -1,10 +1,16 @@
 # Changelog
 
-## [Unreleased]
+## [1.3.3] - 2026-12-13
+
+### Added
+
+- Add Hindsight project memory setup and install its companion skills at project scope. ([#148](https://github.com/NegiKirin/repo-pattern/pull/148), [#149](https://github.com/NegiKirin/repo-pattern/pull/149))
 
 ### Changed
 
-- Write setup-managed ignore rules, including `/.gstack/tmp/`, to the checkout's root `.gitignore` instead of `.git/info/exclude`. Existing local rules are left untouched.
+- Install GitNexus assets and hooks at project scope. ([#150](https://github.com/NegiKirin/repo-pattern/pull/150), [#151](https://github.com/NegiKirin/repo-pattern/pull/151))
+- Write setup-managed ignore rules, including `/.gstack/tmp/`, to the checkout's root `.gitignore` instead of `.git/info/exclude`. Existing local rules are left untouched. ([#152](https://github.com/NegiKirin/repo-pattern/pull/152))
+- Group Tavily under Search tools and GitNexus under Development tools. Fresh interactive setup preselects Context7 and Hindsight; scripted defaults are unchanged. ([#153](https://github.com/NegiKirin/repo-pattern/pull/153))
 
 ## [1.3.2] - 2026-12-09
 
