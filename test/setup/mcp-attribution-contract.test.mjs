@@ -20,8 +20,17 @@ test("MCP server selection and persistence preserve offline workspace contracts"
   const availableServers = await listAvailableMcpServers(repoRoot);
   assert.deepEqual(availableServers, ["chrome-devtools", "context7", "gitnexus", "hindsight", "playwright", "shadcn", "shadcn-studio", "tavily"]);
   const groupedServers = groupedMcpOptions(availableServers.map((value) => ({ value, hint: value })));
-  assert.deepEqual(groupedServers.filter((option) => option.group).map((option) => option.label), ["Core / Must have", "Development tools", "UI / shadcn", "Other servers"]);
-  assert.deepEqual(groupedServers.filter((option) => !option.group).map((option) => option.value), ["context7", "tavily", "gitnexus", "chrome-devtools", "playwright", "shadcn", "shadcn-studio", "hindsight"]);
+  assert.deepEqual(groupedServers.map((option) => option.group ? option.label : option.value), [
+    "Core / Must have", "context7", "hindsight",
+    "Search tools", "tavily",
+    "Development tools", "gitnexus", "chrome-devtools", "playwright",
+    "UI / shadcn", "shadcn", "shadcn-studio"
+  ]);
+  assert.equal(groupedServers.find((option) => option.value === "hindsight").hint, "Project memory: moves user hooks/MCP, retains sessions, seeds Git history and surveys the repo");
+  assert.equal(groupedServers.find((option) => option.value === "tavily").hint, "tavily");
+  assert.equal(groupedServers.find((option) => option.value === "gitnexus").hint, "gitnexus");
+  const groupedWithoutHindsight = groupedMcpOptions(availableServers.filter((value) => value !== "hindsight").map((value) => ({ value })));
+  assert.ok(!groupedWithoutHindsight.some((option) => option.value === "hindsight"));
   const groupedWithExtraServer = groupedMcpOptions([...availableServers, "future-server"].map((value) => ({ value, hint: value })));
   assert.deepEqual(groupedWithExtraServer.at(-1), { value: "future-server", hint: "future-server" });
   assert.deepEqual(DEFAULT_MCP_SERVERS, ["context7", "tavily", "gitnexus"]);
