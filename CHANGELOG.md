@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Write setup-managed ignore rules, including `/.gstack/tmp/`, to the checkout's root `.gitignore` instead of `.git/info/exclude`. Existing local rules are left untouched.
+
 ## [1.3.2] - 2026-12-09
 
 ### Fixed

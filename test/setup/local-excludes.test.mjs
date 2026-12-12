@@ -43,15 +43,15 @@ function provision(target, options = {}) {
   return provisionProject({ sourceRoot, target, setupPipeline: "none", mcpServers: [], interactiveSetup: true, ...options });
 }
 
-test("provisioning installs all root-only local excludes and preserves them through reruns and cleanup", async (t) => {
-  // protects=local excludes and preservation; fails_when=setup changes shared agent rules or duplicates its block; no_claim=linked worktrees
+test("provisioning installs shared root-only ignores and preserves them through reruns and cleanup", async (t) => {
+  // protects=shared ignores and preservation; fails_when=setup edits local rules or duplicates its block; no_claim=linked worktrees
   const target = await fixture(t);
   const exclude = path.join(target, ".git", "info", "exclude");
-  const prefix = "# user rules\n/custom\n/CLAUDE.md\n";
+  const prefix = "# user rules\n/custom\n" + block;
   await fs.writeFile(exclude, prefix);
   await fs.writeFile(path.join(target, ".gitignore"), "# user shared rules\nshared-output/\n");
   await provision(target);
-  assert.equal(await fs.readFile(exclude, "utf8"), prefix + block);
+  assert.equal(await fs.readFile(exclude, "utf8"), prefix);
   const shared = await fs.readFile(path.join(target, ".gitignore"), "utf8");
   assert(shared.startsWith("# user shared rules\nshared-output/\n"));
   assert.match(shared, /node_modules\//);
@@ -69,11 +69,15 @@ test("provisioning installs all root-only local excludes and preserves them thro
   const status = git(target, "status", "--porcelain", "--untracked-files=all");
   assert.match(status, /nested\/AGENTS.md/);
   assert.match(status, /nested\/\.claude\/instructions.md/);
-  await fs.writeFile(exclude, prefix + block.replace("/docs/agents/\n", "") + "# trailing user rule\n/tail\n");
+  const ignore = path.join(target, ".gitignore");
+  assert(shared.includes(`/.gstack/tmp/\n${block}`));
+  const tail = "# trailing user rule\n/tail\n";
+  await fs.writeFile(ignore, shared.replace("/docs/agents/\n", "") + tail);
   await provision(target);
-  assert.equal(await fs.readFile(exclude, "utf8"), prefix + block + "# trailing user rule\n/tail\n");
+  assert.equal(await fs.readFile(ignore, "utf8"), shared + tail);
   await cleanupProject({ sourceRoot, target, silent: true });
-  assert.equal(await fs.readFile(exclude, "utf8"), prefix + block + "# trailing user rule\n/tail\n");
+  assert.equal(await fs.readFile(ignore, "utf8"), shared + tail);
+  assert.equal(await fs.readFile(exclude, "utf8"), prefix);
 });
 
 test("provisioning warns about tracked files and non-Git targets without changing tracking", async (t) => {
@@ -88,33 +92,29 @@ test("provisioning warns about tracked files and non-Git targets without changin
   const plain = await fixture(t, false);
   summaries.length = 0;
   await provision(plain, { interactiveSetup: false, output: { summary: (_title, rows) => summaries.push(rows) } });
-  assert.match(JSON.stringify(summaries), /not a Git repository/);
   await assert.rejects(fs.access(path.join(plain, ".git")), { code: "ENOENT" });
   const shared = await fs.readFile(path.join(plain, ".gitignore"), "utf8");
-  assert(!shared.includes(".claude/"));
-  assert(!shared.includes(".mcp.json"));
+  assert(shared.includes(`/.gstack/tmp/\n${block}`));
 });
 
-test("exclude write failure precedes configuration generation and leaves existing rules intact", async (t) => {
+test("invalid shared ignore destination stops setup before writing configuration", async (t) => {
   // protects=write failure safety; fails_when=agent configuration is created without excludes; no_claim=OS permission enforcement
   const target = await fixture(t);
-  const exclude = path.join(target, ".git", "info", "exclude");
-  await fs.rm(exclude);
+  const exclude = path.join(target, ".gitignore");
   await fs.mkdir(exclude);
   await fs.writeFile(path.join(exclude, "user-rules"), "preserve");
-  await assert.rejects(provision(target), /exclude|EISDIR/);
+  await assert.rejects(provision(target), /\.gitignore|EISDIR/);
   assert.equal(await fs.readFile(path.join(exclude, "user-rules"), "utf8"), "preserve");
   await assert.rejects(fs.access(path.join(target, ".claude")), { code: "ENOENT" });
   await assert.rejects(fs.access(path.join(target, "CLAUDE.md")), { code: "ENOENT" });
 });
 
-test("provisioning refuses a symlinked exclude parent without touching external rules", async (t) => {
-  // protects=Git metadata boundary; fails_when=setup follows info symlinks and overwrites external files; no_claim=hostile concurrent path replacement
+test("provisioning refuses a symlinked .gitignore without touching external rules", async (t) => {
+  // protects=workspace boundary; fails_when=setup follows symlinks and overwrites external files; no_claim=hostile concurrent path replacement
   const target = await fixture(t);
   const external = await fixture(t, false);
   await fs.writeFile(path.join(external, "exclude"), "external rules\n");
-  await fs.rm(path.join(target, ".git", "info"), { recursive: true });
-  await fs.symlink(external, path.join(target, ".git", "info"));
+  await fs.symlink(path.join(external, "exclude"), path.join(target, ".gitignore"));
   await assert.rejects(provision(target), /symlink/);
   assert.equal(await fs.readFile(path.join(external, "exclude"), "utf8"), "external rules\n");
   await assert.rejects(fs.access(path.join(target, ".claude")), { code: "ENOENT" });
@@ -123,16 +123,16 @@ test("provisioning refuses a symlinked exclude parent without touching external 
 test("reruns consolidate duplicate managed blocks without changing surrounding rules", async (t) => {
   // protects=single-block ownership; fails_when=reruns leave duplicate managed blocks; no_claim=malformed marker recovery
   const target = await fixture(t);
-  const exclude = path.join(target, ".git", "info", "exclude");
+  const exclude = path.join(target, ".gitignore");
   await fs.writeFile(exclude, "# before\n" + block + "# between\n" + block + "# after\n");
   await provision(target);
-  assert.equal(await fs.readFile(exclude, "utf8"), "# before\n" + block + "# between\n# after\n");
+  assert((await fs.readFile(exclude, "utf8")).startsWith("# before\n/.gstack/tmp/\n" + block + "# between\n# after\n"));
 });
 
 test("Git setup previews preserve excludes and successful writes preserve permissions", async (t) => {
   // protects=preview and file permissions; fails_when=preview writes metadata or replacement broadens permissions; no_claim=ACL preservation
   const target = await fixture(t);
-  const exclude = path.join(target, ".git", "info", "exclude");
+  const exclude = path.join(target, ".gitignore");
   await fs.writeFile(exclude, "# private rules\n", { mode: 0o640 });
   await fs.chmod(exclude, 0o640);
   await provision(target, { dryRun: true });
@@ -145,13 +145,13 @@ test("Git setup previews preserve excludes and successful writes preserve permis
 test("rollback preserves rules edited after provisioning started", async (t) => {
   // protects=external edits during setup; fails_when=rollback overwrites newer rules; no_claim=hostile concurrent rename races
   const target = await fixture(t);
-  const exclude = path.join(target, ".git", "info", "exclude");
+  const exclude = path.join(target, ".gitignore");
   await assert.rejects(provision(target, {
     onBeforeSuccessSummary: async () => {
       await fs.appendFile(exclude, "# concurrent user rule\n/user-output\n");
       throw new Error("late setup failure");
     }
-  }), /Local Git excludes rollback failed: Git exclude file changed/);
+  }), /\.gitignore rollback failed: \.gitignore changed/);
   assert((await fs.readFile(exclude, "utf8")).endsWith("# concurrent user rule\n/user-output\n"));
 });
 
@@ -159,9 +159,8 @@ test("later provisioning failures restore exclude contents or absence", async (t
   // protects=exclude rollback through the full setup; fails_when=a late failure leaves modified rules; no_claim=concurrent external writers
   for (const before of ["# original rules\n/user\n", null]) {
     const target = await fixture(t);
-    const exclude = path.join(target, ".git", "info", "exclude");
-    if (before === null) await fs.rm(exclude);
-    else await fs.writeFile(exclude, before);
+    const exclude = path.join(target, ".gitignore");
+    if (before !== null) await fs.writeFile(exclude, before);
     await assert.rejects(provision(target, {
       onBeforeSuccessSummary: () => { throw new Error("late setup failure"); }
     }), /late setup failure/);

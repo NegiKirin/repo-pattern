@@ -162,11 +162,11 @@ function lockConfig(target, setupPipeline, lock = {}, pipelineStatus = {}, planT
   };
 }
 
-async function snapshotProvisionState(target, { dryRun = false, patternRules = false, gstack = false } = {}) {
+async function snapshotProvisionState(target, { dryRun = false, patternRules = false, gstack = false, managedIgnoreFile } = {}) {
   if (dryRun) return null;
   const files = [
     path.join(target, "CLAUDE.md"),
-    path.join(target, ".gitignore"),
+    ...(managedIgnoreFile === path.resolve(target, ".gitignore") ? [] : [path.join(target, ".gitignore")]),
     path.join(target, ".mcp.json"),
     path.join(target, ".claude", "CLAUDE.md"),
     path.join(target, ".claude", "settings.json"),
@@ -291,9 +291,9 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     if (process.platform === "win32") throw new Error("Hindsight setup requires a POSIX shell. Use Linux, macOS, or WSL.");
     await checkHindsightProjectMcp({ sourceRoot, target });
   }
-  const localExcludes = await setupLocalExcludes(target, { dryRun });
+  const localExcludes = await setupLocalExcludes(target, { dryRun, basicLines: BASIC_GITIGNORE_LINES, silent: interactiveSetup });
   try {
-  const provisionSnapshot = await snapshotProvisionState(target, { dryRun, patternRules: bundlePlan.length > 0, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline) });
+  const provisionSnapshot = await snapshotProvisionState(target, { dryRun, patternRules: bundlePlan.length > 0, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline), managedIgnoreFile: localExcludes.file });
   let backupRoot = null;
   const lockPath = repoLockPath(target);
   let eccStatus = null;
@@ -326,7 +326,9 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
 
     // Target CLAUDE.md is created empty when missing so project-specific instructions can be added later. Existing target CLAUDE.md is preserved.
     await writeIfMissing(path.join(target, "CLAUDE.md"), TARGET_CLAUDE_MD, { dryRun, silent: interactiveSetup });
-    for (const line of BASIC_GITIGNORE_LINES) await appendGitignoreLine(target, line, { dryRun, silent: interactiveSetup });
+    if (localExcludes.file !== path.resolve(target, ".gitignore")) {
+      for (const line of BASIC_GITIGNORE_LINES) await appendGitignoreLine(target, line, { dryRun, silent: interactiveSetup });
+    }
     advanceWorkspace("Writing project instructions");
 
     await copyRecursive(
@@ -541,7 +543,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     try {
       await restoreLocalExcludes(localExcludes);
     } catch (rollbackError) {
-      throw new Error(`${error.message}\nLocal Git excludes rollback failed: ${rollbackError.message}`, { cause: error });
+      throw new Error(`${error.message}\n.gitignore rollback failed: ${rollbackError.message}`, { cause: error });
     }
     throw error;
   }
