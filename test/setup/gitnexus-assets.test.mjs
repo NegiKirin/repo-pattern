@@ -17,13 +17,20 @@ test("the offline GitNexus fixture serves the default checkout", async (t) => {
 
 const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
 
-for (const mode of ["selected", "not selected", "dry run", "checkout failure"]) {
+for (const mode of ["selected", "malformed user settings", "not selected", "dry run", "checkout failure", "hook conflict"]) {
   test(`provision GitNexus with ${mode}`, async (t) => {
     const { target, configDir, upstream } = await fixture(t);
+    const legacyCommand = `node '${path.join(configDir, "hooks/gitnexus/gitnexus-hook.cjs")}'`;
+    const otherHook = { type: "command", command: "true" };
+    const legacyEntry = { matcher: "Grep|Glob|Bash", hooks: [{ type: "command", command: legacyCommand }, otherHook] };
+    const userSettings = { hooks: { PreToolUse: [legacyEntry], PostToolUse: [legacyEntry] }, theme: "dark" };
+    const userText = mode === "malformed user settings" ? "{" : JSON.stringify(userSettings);
+    await fs.writeFile(path.join(configDir, "settings.json"), userText);
+    const projectHook = path.join(target, ".claude/hooks/gitnexus/gitnexus-hook.cjs");
     const gitnexus = {
       configDir,
       checkout: async () => {
-        if (mode !== "selected") throw new Error("unexpected checkout");
+        if (["not selected", "dry run", "checkout failure"].includes(mode)) throw new Error("unexpected checkout");
         return path.dirname(upstream);
       }
     };
@@ -31,16 +38,41 @@ for (const mode of ["selected", "not selected", "dry run", "checkout failure"]) 
       mcpServers: mode === "not selected" ? [] : ["gitnexus"], dryRun: mode === "dry run",
       testHooks: { gitnexus } };
     if (mode === "checkout failure") await assert.rejects(() => provisionProject(options), /unexpected checkout/);
-    else await provisionProject(options);
+    else if (mode === "hook conflict") {
+      await provisionProject({ ...options, mcpServers: [] });
+      await fs.mkdir(path.dirname(projectHook), { recursive: true });
+      await fs.writeFile(projectHook, "custom hook");
+      await assert.rejects(() => provisionProject({ ...options, migrate: false }), /legacy\/local Claude runtime surfaces/);
+      await assert.rejects(() => installGitNexusAssets({ target, checkout: gitnexus.checkout }), /existing project asset differs/);
+    } else await provisionProject(options);
     const check = (file) => fs.stat(file);
     const agent = path.join(target, ".claude/agents/gitnexus-reviewer.md");
     const legacy = path.join(configDir, "skills/gitnexus-old");
+    const readSettings = async (file) => JSON.parse(await fs.readFile(file, "utf8"));
+    const userFile = path.join(configDir, "settings.json");
     if (mode === "selected") {
+      await provisionProject(options);
       assert.ok(await check(agent));
       await assert.rejects(check(legacy), { code: "ENOENT" });
+      assert.ok(await check(path.join(target, ".claude/hooks/gitnexus/gitnexus-hook.cjs")));
+      const settings = await readSettings(path.join(target, ".claude/settings.json"));
+      assert.deepEqual(settings.hooks.PreToolUse.filter(({ matcher }) => matcher === "Grep|Glob|Bash").flatMap(({ hooks }) => hooks), [{
+        type: "command", command: 'node "$CLAUDE_PROJECT_DIR/.claude/hooks/gitnexus/gitnexus-hook.cjs"',
+        timeout: 10, statusMessage: "Enriching with GitNexus graph context..."
+      }]);
+      assert.deepEqual(await readSettings(userFile), { ...userSettings, hooks: {
+        ...userSettings.hooks, PreToolUse: [{ ...legacyEntry, hooks: [otherHook] }]
+      } });
     } else {
-      await assert.rejects(check(agent), { code: "ENOENT" });
-      assert.ok(await check(legacy));
+      if (mode === "malformed user settings") {
+        assert.ok(await check(projectHook));
+      } else {
+        await assert.rejects(check(agent), { code: "ENOENT" });
+        assert.ok(await check(legacy));
+        if (mode === "hook conflict") assert.equal(await fs.readFile(projectHook, "utf8"), "custom hook");
+        else await assert.rejects(check(projectHook), { code: "ENOENT" });
+      }
+      assert.equal(await fs.readFile(userFile, "utf8"), userText);
     }
   });
 }

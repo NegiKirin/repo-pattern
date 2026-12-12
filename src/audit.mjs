@@ -4,6 +4,7 @@ import { exists, isTracked, readJson, readRepoConfig, readRepoLock } from "./sha
 import { verifyAgentInventory } from "./ecc/ecc-agent-manifest.mjs";
 import { validateProjectGstack } from "./gstack/gstack.mjs";
 import { expectedOptionalSkillDirs, OPTIONAL_SKILLS } from "./skills.mjs";
+import { GITNEXUS_HOOK_FILES } from "./setup/gitnexus-assets.mjs";
 
 const HARDCODED_PATH_RE = /"\/home\/|"\/Users\/|"[A-Za-z]:\\\\/;
 const GENERATED_ATTRIBUTION_HOOK_SOURCE = "generated-attribution-removal";
@@ -16,7 +17,7 @@ function hasOnlyGeneratedAttributionHooks(settings) {
   return Object.values(settings.hooks || {}).flat().every((entry) => entry?._repo_pattern_source === GENERATED_ATTRIBUTION_HOOK_SOURCE);
 }
 
-async function hasOnlyGeneratedAttributionHookFile(target) {
+async function hasOnlyGeneratedAttributionHookFile(target, gitnexus) {
   const hooksDir = path.join(target, ".claude", "hooks");
   if (!exists(hooksDir)) return true;
   try {
@@ -24,7 +25,14 @@ async function hasOnlyGeneratedAttributionHookFile(target) {
     const config = await readRepoConfig(target, {});
     const hasHerdr = expectedOptionalSkillDirs(config.optionalSkills || []).includes("herdr");
     const allowed = ["remove-generated-attribution.mjs", "sanitize-agent-input.mjs", ...(hasHerdr ? ["herdr-agent-state.sh"] : [])];
-    return entries.length > 0 && entries.every((entry) => entry.isFile() && allowed.includes(entry.name));
+    for (const entry of entries) {
+      if (entry.isFile() && allowed.includes(entry.name)) continue;
+      if (!gitnexus?.hookRelease || entry.name !== "gitnexus" || !entry.isDirectory()) return false;
+      const files = await fs.readdir(path.join(hooksDir, entry.name), { withFileTypes: true });
+      if (files.length !== GITNEXUS_HOOK_FILES.length || !files.every((file) =>
+        file.isFile() && GITNEXUS_HOOK_FILES.includes(file.name))) return false;
+    }
+    return entries.length > 0;
   } catch {
     return false;
   }
@@ -148,7 +156,7 @@ export async function auditProject(target, { output = null, silent = false } = {
     hasOnlyManagedSkills,
     hasClaudeCommandsDir: exists(path.join(target, ".claude", "commands")),
     hasClaudeHooksDir: exists(path.join(target, ".claude", "hooks")),
-    hasOnlyGeneratedAttributionHookFile: await hasOnlyGeneratedAttributionHookFile(target),
+    hasOnlyGeneratedAttributionHookFile: await hasOnlyGeneratedAttributionHookFile(target, lock.gitnexus),
     hasClaudeScriptsDir: exists(path.join(target, ".claude", "scripts")),
     hasClaudeRulesDir: exists(path.join(target, ".claude", "rules")),
     hasClaudeAgentsDir,
