@@ -51,3 +51,19 @@ coverage.out
 # Node.js
 # Go
 # Rust
+/.gstack/tmp/
+# BEGIN repo-pattern local excludes
+# repo-pattern local runtime
+/.repo-pattern/
+/.repo-pattern-runtime/
+
+# Coding agents: generated or project-local configuration
+/CLAUDE.md
+/AGENTS.md
+/.claude/
+/.mcp.json
+/.gstack
+/.playwright-mcp/
+/.impeccable/
+/docs/agents/
+# END repo-pattern local excludes
