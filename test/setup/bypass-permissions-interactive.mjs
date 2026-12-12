@@ -62,8 +62,8 @@ export async function runInteractiveSetupCase({ root, name, settings, choice, ex
       let key = "\\r";
       if (title === "Choose MCP servers") {
         action += ":" + mcpAction;
-        // Skip Hindsight, then deselect Tavily and GitNexus to keep only Context7.
-        key = ["\\u001b[B", "\\u001b[B", " ", "\\u001b[B", " ", "\\r"][mcpAction];
+        // Deselect Hindsight to keep only Context7 in this fixture.
+        key = ["\\u001b[B", " ", "\\r"][mcpAction];
         if (key === undefined) return;
       } else if (title === "MCP secret") {
         const field = frame.match(/› ([^:\\n]+):/)[1];

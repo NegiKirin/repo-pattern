@@ -369,7 +369,10 @@ test("setupProject preserves reachable guard and configuration branches", async 
   const originalCI = process.env.CI;
   const target = path.join(root, "target");
   const state = { setupPipeline: "ecc", applyRules: true, ruleMode: "manual", rules: ["typescript"] };
-  const interaction = async () => ({ state: { ...state, permissionConfig: { bypass: "deny" }, migrationChoice: "yes", retryChoice: "none", planTuneHooks: false, mcpServers: [], mcpValues: {}, optionalSkills: [], localSettingsEnv: {}, effortLevel: "medium", attributionConfig: { mode: "off" } }, controller: { close() {}, renderProgress() {} } });
+  const interaction = async (initialState) => {
+    assert.deepEqual(initialState.mcpServers, ["context7", "hindsight"]);
+    return { state: { ...state, permissionConfig: { bypass: "deny" }, migrationChoice: "yes", retryChoice: "none", planTuneHooks: false, mcpServers: [], mcpValues: {}, optionalSkills: [], localSettingsEnv: {}, effortLevel: "medium", attributionConfig: { mode: "off" } }, controller: { close() {}, renderProgress() {} } };
+  };
   let provisionOptions;
   const provision = async (options) => { provisionOptions = options; assert.deepEqual(options.rules, ["typescript"]); };
   try {

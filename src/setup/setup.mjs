@@ -5,7 +5,7 @@ import { auditProject } from "../audit.mjs";
 import { printAudit, printDoctor } from "../ui/reports.mjs";
 import { detectProject } from "../project-detect.mjs";
 import { provisionProject } from "./provision.mjs";
-import { choosePermissionConfig, defaultMcpServers, localSettingsPromptOptions, needsLocalSettingsPrompt, retryLocalSettingsEnv, runSetupInteraction, selectEccRuleDefaults, setupInteractionData } from "../ui/setup-interaction.mjs";
+import { choosePermissionConfig, defaultMcpServers, interactiveDefaultMcpServers, localSettingsPromptOptions, needsLocalSettingsPrompt, retryLocalSettingsEnv, runSetupInteraction, selectEccRuleDefaults, setupInteractionData } from "../ui/setup-interaction.mjs";
 import { persistedMcpValues, readGeneratedMcpValues, listAvailableMcpServers, readMcpConfig } from "../mcp.mjs";
 import { DEFAULT_EFFORT_LEVEL, isInteractive, printSummary, style } from "../ui/prompt.mjs";
 import { createSetupProgress } from "../ui/progress.mjs";
@@ -207,7 +207,7 @@ export async function setupProject({ sourceRoot, target, mcpServers = [], setupP
     mattPocockSkills: mattPocockSkills || previousOptions?.mattPocockSkills || false,
     planTuneHooks: usesGstack(interactiveSetupPipeline(previousOptions)),
     applyRules: previousOptions?.applyRules || applyRules || usesEcc(interactiveSetupPipeline(previousOptions)),
-    mcpServers: previousOptions?.mcpServers || (mcpServers.length > 0 ? mcpServers : defaultMcpServers),
+    mcpServers: previousOptions?.mcpServers || (mcpServers.length > 0 ? mcpServers : interactiveDefaultMcpServers(availableMcpServers)),
     ruleMode: previousOptions?.ruleMode || "auto",
     rules: previousOptions?.rules || autoRules,
     optionalSkills: previousOptions?.optionalSkills ?? (optionalSkills.length ? optionalSkills : audit.repoPattern?.optionalSkills?.map(({ name }) => name) ?? []),

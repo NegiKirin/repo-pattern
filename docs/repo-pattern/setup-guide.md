@@ -8,7 +8,7 @@ Run interactive setup when you want to choose workflow, rules, MCP servers, opti
 node bin/repo-pattern.mjs setup --target /path/to/project
 ```
 
-The MCP page starts with `context7`, `tavily`, and `gitnexus` selected. It groups choices as:
+For a fresh interactive setup without `--mcp`, the MCP page starts with `context7` and `hindsight` selected. Deselect `hindsight` to skip project memory setup. The page groups choices as:
 
 - **Core / Must have:** `context7`, `hindsight`
 - **Search tools:** `tavily`

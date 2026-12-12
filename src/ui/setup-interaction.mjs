@@ -7,6 +7,11 @@ import { runSetupWizard } from "./setup-wizard.mjs";
 
 export const DEFAULT_MCP_SERVERS = ["context7", "tavily", "gitnexus"];
 export const defaultMcpServers = DEFAULT_MCP_SERVERS;
+const CORE_MCP_SERVERS = ["context7", "hindsight"];
+
+export function interactiveDefaultMcpServers(availableServers) {
+  return CORE_MCP_SERVERS.filter((name) => availableServers.includes(name));
+}
 
 const LOCAL_SETTINGS_FIELDS = [
   ["ANTHROPIC_BASE_URL", "https://example.com/v1", askText, validateUrl],
@@ -31,9 +36,9 @@ function validateUrl(value) {
   }
 }
 
-export async function chooseMcpConfig(sourceRoot, initialValues = DEFAULT_MCP_SERVERS, prompt = selectMany) {
+export async function chooseMcpConfig(sourceRoot, initialValues, prompt = selectMany) {
   const availableServers = await listAvailableMcpServers(sourceRoot);
-  return { mcpServers: await prompt({ message: "Choose MCP servers", options: groupedMcpOptions(availableServers.map((value) => ({ value, label: value }))), initialValues }) };
+  return { mcpServers: await prompt({ message: "Choose MCP servers", options: groupedMcpOptions(availableServers.map((value) => ({ value, label: value }))), initialValues: initialValues ?? interactiveDefaultMcpServers(availableServers) }) };
 }
 
 export async function chooseMcpValues(sourceRoot, mcpServers, values = {}, collect = collectMcpValues) {
@@ -58,7 +63,7 @@ export function groupedMcpOptions(servers) {
     hindsight: "Project memory: moves user hooks/MCP, retains sessions, seeds Git history and surveys the repo"
   };
   const groups = [
-    ["Core / Must have", ["context7", ...(servers.some(({ value }) => value === "hindsight") ? ["hindsight"] : [])]],
+    ["Core / Must have", interactiveDefaultMcpServers(servers.map(({ value }) => value))],
     ["Search tools", ["tavily"]],
     ["Development tools", ["gitnexus", "chrome-devtools", "playwright"]],
     ["UI / shadcn", ["shadcn", "shadcn-studio"]]
