@@ -85,7 +85,7 @@ async function addGstackChecks(check, addNotice, target, lock, settings, setupPi
   const actualHooks = JSON.stringify(settings.hooks || {});
   const expectedHooks = JSON.stringify(expectedSettings.hooks || {});
   const hookCommands = Object.values(settings.hooks || {}).flatMap((entries) => (entries || []).flatMap((entry) => entry.hooks || [])).map((hook) => hook.command || "");
-  const hasHomePathLeak = hookCommands.some((command) => /\$HOME|~\/?\.claude\/skills\/gstack|\/\.claude\/skills\/gstack/.test(command) && !command.includes(checkout));
+  const hasHomePathLeak = hookCommands.some((command) => /\/\.claude\/skills\/gstack(?:\/|["'\s]|$)/.test(command) && !command.includes(checkout));
   const gstackCheck = (condition, label, id, reason = "The project-local gstack installation or runtime is incomplete.") => check(condition, label, { id, group: "gstack", reason, repair: REPAIRS.gstack });
   check(lock.gstack?.status === "installed", ".repo-pattern/.repo-pattern.lock.json gstack.status=installed", { id: "gstack.lock.status", group: "gstack", reason: "The project-local gstack installation or runtime is incomplete.", repair: REPAIRS.lock });
   gstackCheck(lock.gstack?.installMode === "project-local", "gstack install mode is project-local", "gstack.lock.install-mode");

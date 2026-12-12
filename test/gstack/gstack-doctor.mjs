@@ -69,6 +69,24 @@ export async function runGstackDoctorChecks(target, sourceRoot, resolveCheckout 
     await doctorProject(target, { output: { doctor: printDoctor } });
     assert.match(output.join("\n"), /browser readiness was not checked/);
     assert.equal((await validateProjectGstack(target)).runtimeValid, true);
+
+    const settingsFile = path.join(target, ".claude", "settings.json");
+    const originalSettings = await fs.readFile(settingsFile, "utf8");
+    const settings = JSON.parse(originalSettings);
+    const withSessionHook = (command) => ({ ...settings, hooks: { ...settings.hooks, SessionStart: [
+      ...(settings.hooks?.SessionStart || []), { hooks: [{ type: "command", command }] }
+    ] } });
+    try {
+      await fs.writeFile(settingsFile, JSON.stringify(withSessionHook('node "$HOME/.hindsight/coding-agents/dist/claude-sessionstart-hook.js"')));
+      await doctorProject(target, { silent: true });
+
+      await fs.writeFile(settingsFile, JSON.stringify(withSessionHook('bash "$HOME/.claude/skills/gstack/bin/check"')));
+      output.length = 0;
+      await assert.rejects(() => doctorProject(target, { output: { doctor: printDoctor } }), /Doctor failed with 1 failure/);
+      assert.match(output.join("\n"), /gstack hooks do not reference home or global paths/);
+    } finally {
+      await fs.writeFile(settingsFile, originalSettings);
+    }
   } finally {
     console.log = previousLog;
   }

@@ -12,6 +12,7 @@ import { applyEccRules, clearEccRules } from "../ecc/rules.mjs";
 import { appendGitignoreLine, backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, removePath, repoConfigPath, repoLockPath, writeIfMissing, writePrivateJson } from "../shared/fs-utils.mjs";
 import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, writeClaudeSettings, writeLocalSettings } from "./settings.mjs";
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
+import { checkHindsightProjectMcp, configureHindsight } from "./hindsight.mjs";
 import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
 import { planPatternBundles } from "../project-pattern-bundles.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
@@ -283,6 +284,11 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     hasExtendedSkills: localOptionalSkills.length > 0 || hasPluginOnlySkills,
     renderProgress
   });
+  const hindsightEnabled = mcpServers.includes("hindsight");
+  if (hindsightEnabled) {
+    if (process.platform === "win32") throw new Error("Hindsight setup requires a POSIX shell. Use Linux, macOS, or WSL.");
+    await checkHindsightProjectMcp({ sourceRoot, target });
+  }
   const localExcludes = await setupLocalExcludes(target, { dryRun });
   try {
   const provisionSnapshot = await snapshotProvisionState(target, { dryRun, patternRules: bundlePlan.length > 0, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline) });
@@ -328,7 +334,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     );
     advanceWorkspace("Copying workspace template");
 
-    await writeClaudeSettings({ sourceRoot, target, attributionConfig, permissionConfig, dryRun, silent: interactiveSetup, testHook: testHooks.writeClaudeSettings });
+    await writeClaudeSettings({ sourceRoot, target, attributionConfig, permissionConfig, hindsightEnabled, dryRun, silent: interactiveSetup, testHook: testHooks.writeClaudeSettings });
     await copyGeneratedAttributionHook(sourceRoot, target, { dryRun, silent: interactiveSetup });
     await copyAgentInputHook(sourceRoot, target, { dryRun, silent: interactiveSetup, testHook: testHooks.copyAgentInputHook });
     advanceWorkspace("Writing Claude settings");
@@ -367,7 +373,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       await installHerdrIntegration({ target, dryRun, silent: interactiveSetup });
     }
     if (hasPluginOnlySkills) progress?.completeGroup?.("skills");
-    restoreOnFailure = bundlePlan.length > 0;
+    restoreOnFailure = bundlePlan.length > 0 || hindsightEnabled;
 
   if (usesGstack(setupPipeline)) gstackStatus = await setupGstack({ target, dryRun, planTuneHooks, progress, silent: interactiveSetup, ...(resolveGstackCheckout ? { resolveCheckout: resolveGstackCheckout } : { expectedCommit: GSTACK_UPSTREAM_COMMIT }) });
   if (gstackStatus?.warnings) setupWarnings.push(...gstackStatus.warnings);
@@ -422,6 +428,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   await ensureRepoPatternGitignore(target, { dryRun, silent: interactiveSetup });
 
   if (!dryRun) await doctorProject(target, { updateLock: true, dryRun, silent: interactiveSetup, output: presentation });
+  if (hindsightEnabled && !dryRun) await configureHindsight(testHooks.hindsight);
   } catch (error) {
     if (!restoreOnFailure) throw error;
     progress?.fail({ detail: "failed" });
