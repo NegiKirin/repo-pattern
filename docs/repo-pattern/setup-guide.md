@@ -61,6 +61,20 @@ On Linux, non-browser runtime failures still require administrator remediation w
 
 For exact pinned upstream static contract evidence, obtain the pinned setup file from `https://raw.githubusercontent.com/garrytan/gstack/237371474bda407ccd2344f696b9508c55006c2d/setup` and run `node scripts/check-gstack-browser-contract.mjs /path/to/pinned/setup`. This read-only check is not part of normal offline setup tests and does not verify live setup or browser readiness.
 
+## Hindsight project memory
+
+Hindsight is off by default. Select `hindsight` under **Other servers** in the setup wizard, or run:
+
+```bash
+node bin/repo-pattern.mjs setup --target /path/to/project --mcp hindsight --yes
+```
+
+Add other `--mcp` flags for any servers you want to keep; the list replaces the default selection. Setup reuses an existing staged Hindsight runtime, or installs `@vectorize-io/hindsight-coding-agents@0.9.1` in daemon mode through `npx`. Hindsight setup requires Linux, macOS, or WSL and uses `npx` from your `PATH` and the configured npm registry. The daemon needs `uv` on `PATH`. `--dry-run` does not install anything or change your home configuration.
+
+Setup adds the MCP server and three lifecycle hooks to the target project and removes matching Hindsight hooks and the installer’s `hindsight` MCP registration from Claude Code user scope. This stops that global wiring from running in other projects. The runtime and its preset in `~/.hindsight/coding-agent.json` remain shared across projects. The preset enables session retention, Git commit-message ingestion, and codebase surveys. Automatic reflect runs on the first prompt; Hindsight ignores `autoInjectEveryTurns` in reflect mode.
+
+Open a new Claude Code session in the target and check `/mcp` and `/hooks`. To remove the managed project wiring, rerun `setup` without selecting Hindsight. This does not uninstall the runtime or restore user-scope wiring. The standalone `mcp` command only generates MCP configuration; use `setup` to install or migrate Hindsight.
+
 ## Regenerate MCP configuration
 
 `mcp` regenerates `.mcp.json` and `.claude/settings.json` MCP approvals from only the listed servers:

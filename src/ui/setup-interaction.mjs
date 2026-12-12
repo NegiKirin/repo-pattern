@@ -55,7 +55,9 @@ export async function chooseAttributionConfig(select = selectOne, text = askText
 export function groupedMcpOptions(servers) {
   const descriptions = Object.fromEntries(servers.map((server) => [server.value, server.hint]));
   const groupedServers = [...DEFAULT_MCP_SERVERS, "chrome-devtools", "playwright", "shadcn", "shadcn-studio"];
-  const ungroupedServers = servers.filter((server) => !groupedServers.includes(server.value));
+  const ungroupedServers = servers.filter((server) => !groupedServers.includes(server.value)).map((server) => server.value === "hindsight"
+    ? { ...server, hint: "Project memory: moves user hooks/MCP, retains sessions, seeds Git history and surveys the repo" }
+    : server);
   return [
     { group: true, label: "Core / Must have" },
     ...DEFAULT_MCP_SERVERS.map((value) => ({ value, label: value, hint: descriptions[value] })),

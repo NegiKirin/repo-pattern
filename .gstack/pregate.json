@@ -8,6 +8,7 @@
     "scripts/lib/**": ["test/shared/shared-contract.test.mjs", "test/shared/filesystem.test.mjs"],
     "docs/phase-0-issue-97-inventory.json": ["test/setup/setup-contract.test.mjs", "test/setup/setup-characterization.test.mjs"],
     "package-lock.json": ["test/setup/setup-contract.test.mjs", "test/setup/setup-characterization.test.mjs"],
+    "mcp/servers/hindsight.json": ["test/setup/hindsight.test.mjs", "test/setup/mcp-attribution-contract.test.mjs"],
     "scripts/check-diff-coverage.mjs": ["test/ui/ui-contract.test.mjs", "test/tooling/coverage-cli.test.mjs"],
     "scripts/test-coverage.mjs": ["test/tooling/coverage-cli.test.mjs"],
     "scripts/check-module-limits.mjs": ["test/tooling/quality-gates.test.mjs"],

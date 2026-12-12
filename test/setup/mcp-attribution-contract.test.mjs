@@ -18,12 +18,12 @@ const cliPath = path.join(repoRoot, "bin", "repo-pattern.mjs");
 test("MCP server selection and persistence preserve offline workspace contracts", async () => {
   // protects=MCP server discovery, grouping, deduplication, validation, generated files, defaults, and lock persistence; fails_when=available servers, selected order, generated settings, or rejected paths change; no_claim=live MCP server execution, credentials, or network access.
   const availableServers = await listAvailableMcpServers(repoRoot);
-  assert.deepEqual(availableServers, ["chrome-devtools", "context7", "gitnexus", "playwright", "shadcn", "shadcn-studio", "tavily"]);
+  assert.deepEqual(availableServers, ["chrome-devtools", "context7", "gitnexus", "hindsight", "playwright", "shadcn", "shadcn-studio", "tavily"]);
   const groupedServers = groupedMcpOptions(availableServers.map((value) => ({ value, hint: value })));
-  assert.deepEqual(groupedServers.filter((option) => option.group).map((option) => option.label), ["Core / Must have", "Development tools", "UI / shadcn"]);
-  assert.deepEqual(groupedServers.filter((option) => !option.group).map((option) => option.value), ["context7", "tavily", "gitnexus", "chrome-devtools", "playwright", "shadcn", "shadcn-studio"]);
+  assert.deepEqual(groupedServers.filter((option) => option.group).map((option) => option.label), ["Core / Must have", "Development tools", "UI / shadcn", "Other servers"]);
+  assert.deepEqual(groupedServers.filter((option) => !option.group).map((option) => option.value), ["context7", "tavily", "gitnexus", "chrome-devtools", "playwright", "shadcn", "shadcn-studio", "hindsight"]);
   const groupedWithExtraServer = groupedMcpOptions([...availableServers, "future-server"].map((value) => ({ value, hint: value })));
-  assert.deepEqual(groupedWithExtraServer.slice(-2), [{ group: true, label: "Other servers" }, { value: "future-server", hint: "future-server" }]);
+  assert.deepEqual(groupedWithExtraServer.at(-1), { value: "future-server", hint: "future-server" });
   assert.deepEqual(DEFAULT_MCP_SERVERS, ["context7", "tavily", "gitnexus"]);
   const valueServers = { context7: { env: { CONTEXT7_API_KEY: "${CONTEXT7_API_KEY}" } }, unexpected: { env: { ANTHROPIC_AUTH_TOKEN: "${ANTHROPIC_AUTH_TOKEN}" } } };
   assert.deepEqual(applyMcpValues(valueServers, { CONTEXT7_API_KEY: "redacted-key", ANTHROPIC_AUTH_TOKEN: "must-not-apply" }).context7.env, { CONTEXT7_API_KEY: "redacted-key" });

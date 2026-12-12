@@ -1,0 +1,10 @@
+{
+  "hindsight": {
+    "type": "stdio",
+    "command": "node",
+    "args": ["${HOME}/.hindsight/coding-agents/dist/mcp-server.js"],
+    "env": {
+      "HINDSIGHT_MCP_HARNESS": "claude-code"
+    }
+  }
+}

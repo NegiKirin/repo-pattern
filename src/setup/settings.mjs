@@ -5,6 +5,7 @@ import { ECC_PLUGIN, applyEccPluginSettings } from "../ecc/ecc.mjs";
 import { appendGitignoreLine, copyRecursive, isTracked, readJson, readPrivateJson, writePrivateJson } from "../shared/fs-utils.mjs";
 import { reconcilePluginSkillSettings } from "../skills.mjs";
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
+import { applyHindsightProjectHooks } from "./hindsight.mjs";
 
 const GENERATED_ATTRIBUTION_HOOK_SOURCE = "generated-attribution-removal";
 const AGENT_INPUT_HOOK_SOURCE = "agent-input-sanitization";
@@ -104,7 +105,7 @@ export function applyPermissionSettings(settings, permissionConfig = { bypass: "
   return { ...settings, permissions };
 }
 
-export async function writeClaudeSettings({ sourceRoot, target, attributionConfig, permissionConfig, dryRun, silent = false, testHook }) {
+export async function writeClaudeSettings({ sourceRoot, target, attributionConfig, permissionConfig, hindsightEnabled = false, dryRun, silent = false, testHook }) {
   const template = await readJson(path.join(sourceRoot, ".claude.example", "settings.example.json"), {});
   let current;
   try {
@@ -116,7 +117,7 @@ export async function writeClaudeSettings({ sourceRoot, target, attributionConfi
   const merged = validateAgentHookSettingsShape({ ...template, ...current, hooks: current.hooks || template.hooks });
   const settings = applyGeneratedAttributionHook(applyAgentInputHook(applyPermissionSettings(applyAttributionSetting(merged, attributionConfig), permissionConfig)), attributionConfig);
   if (testHook) await testHook();
-  await writePrivateJson(path.join(target, ".claude", "settings.json"), settings, {
+  await writePrivateJson(path.join(target, ".claude", "settings.json"), applyHindsightProjectHooks(settings, hindsightEnabled), {
     dryRun,
     label: ".claude/settings.json",
     parentLabel: ".claude",
