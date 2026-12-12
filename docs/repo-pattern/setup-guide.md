@@ -77,11 +77,13 @@ Setup also downloads `hindsight-coding-agent` and `hindsight-coding-agent-setup`
 
 Open a new Claude Code session in the target and check `/mcp`, `/hooks`, and `/skills`. To remove the managed project wiring, rerun `setup` without selecting Hindsight. This leaves project skills and the shared runtime in place and does not restore user-scope wiring. The standalone `mcp` command only generates MCP configuration; use `setup` to install or migrate Hindsight.
 
-## GitNexus project agents and skills
+## GitNexus project agents, skills, and hook
 
 When `setup` selects GitNexus (including the default selection), it copies the [upstream GitNexus `main` branch’s `.claude/agents/` and `.claude/skills/`](https://github.com/abhigyanpatwari/GitNexus/tree/main/.claude) into the project's `.claude/`. Setup does not overwrite existing project files that differ from upstream. Review the downloaded files before invoking them; setup does not execute them.
 
 After the project copies are in place, setup removes direct entries named `gitnexus-*` from the Claude user `skills/` directory (`~/.claude/skills/`, or `$CLAUDE_CONFIG_DIR/skills/` when set). This affects availability in other projects. Back up any customized user skills with that prefix before running setup. Other user skills and user agents remain in place. `--dry-run` does not download or remove anything, and the standalone `mcp` command only generates MCP configuration.
+
+Setup also installs the GitNexus `PreToolUse` hook for `Grep|Glob|Bash` in `.claude/settings.json`, with its launcher and helpers in `.claude/hooks/gitnexus/`. After successful setup it removes the matching legacy registration from Claude user `settings.json`, leaving other hooks and the old launcher files intact. Other projects no longer inherit that registration. Dry runs and setup runs without GitNexus do not migrate the hook.
 
 The upstream PR swarm skill and reviewer agents refer to `pr-swarm-review/` at the upstream repository root. Setup does not copy that directory; the swarm workflow needs those reference files separately.
 

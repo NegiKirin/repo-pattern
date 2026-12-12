@@ -14,6 +14,7 @@ import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, 
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 import { checkHindsightProjectMcp, configureHindsight } from "./hindsight.mjs";
 import { installGitNexusAssets, removeGitNexusUserSkills } from "./gitnexus-assets.mjs";
+import { registerGitNexusProjectHook, removeGitNexusUserHook } from "./gitnexus-hooks.mjs";
 import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
 import { planPatternBundles } from "../project-pattern-bundles.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
@@ -421,6 +422,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   const gitnexus = installGitNexus
     ? await installGitNexusAssets({ target, checkout: testHooks.gitnexus?.checkout })
     : null;
+  if (gitnexus) await registerGitNexusProjectHook(target);
   const currentLock = await readPrivateJson(lockPath, {}, {
     label: ".repo-pattern/.repo-pattern.lock.json",
     parentLabel: ".repo-pattern"
@@ -474,6 +476,28 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   if (!dryRun && ["skipped", "error"].includes(commitMsgHook.status)) setupWarnings.push(`Commit-msg attribution protection unavailable: ${commitMsgHook.reason}.`);
   if (!dryRun && commitMsgHook.status === "conflict") setupWarnings.push(`Commit-msg attribution protection skipped: ${commitMsgHook.reason}. Recovery: inspect the effective Git hooks path and rerun setup.`);
 
+  try {
+    await onBeforeSuccessSummary?.();
+  } catch (error) {
+    progress?.fail({ detail: "failed" });
+    progress?.flush?.();
+    if (interactiveSetup) {
+      throw new Error([
+        error.message,
+        "Rollback: not required; setup content was completed.",
+        `Recovery: rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline}`
+      ].join("\n"));
+    }
+    throw error;
+  }
+  if (!dryRun && mcpServers.includes("gitnexus")) {
+    try {
+      await removeGitNexusUserHook(testHooks.gitnexus?.configDir, target);
+    } catch (error) {
+      setupWarnings.push(`GitNexus project hook installed; could not remove the user hook (${error.code || error.name}). Review Claude user settings.json.`);
+    }
+  }
+
   const warnings = [
     ...(eccStatus === "manual-plugin-install-required" ? ["ECC plugin pending: run /plugin install ecc@ecc in Claude Code"] : []),
     ...eccWarnings,
@@ -508,20 +532,6 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     ["Doctor", dryRun ? "skipped (dry-run)" : presentation.style?.("success", "passed") || "passed"],
     ["Next", next]
   ];
-  try {
-    await onBeforeSuccessSummary?.();
-  } catch (error) {
-    progress?.fail({ detail: "failed" });
-    progress?.flush?.();
-    if (interactiveSetup) {
-      throw new Error([
-        error.message,
-        "Rollback: not required; setup content was completed.",
-        `Recovery: rerun repo-pattern setup --target ${shellQuote(target)} --setup-pipeline ${setupPipeline}`
-      ].join("\n"));
-    }
-    throw error;
-  }
   if (interactiveSetup) progress?.complete({ detail: dryRun ? "preview" : "completed", summary: compactSummary.length ? compactSummary : null });
   else {
     progress?.complete({ detail: dryRun ? "preview" : "completed" });

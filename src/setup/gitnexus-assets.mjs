@@ -7,6 +7,21 @@ import { runGitWithProgress } from "../shared/git-progress.mjs";
 
 const UPSTREAM = "https://github.com/abhigyanpatwari/GitNexus.git";
 const ASSET_ROOTS = ["agents", "skills"];
+const HOOK_RELEASE = "v1.6.12";
+const HOOK_REVISION = "c4ecf398de637cf779ab2238e69958cfd5d601ce";
+const HOOK_SOURCE = "gitnexus/hooks/claude";
+export const GITNEXUS_HOOK_FILES = ["gitnexus-hook.cjs", "hook-lock.cjs", "hook-db-lock-probe.cjs", "registry-query.cjs", "resolve-analyze-cmd.cjs", "win-rm-list-json.ps1"];
+
+async function checkoutHook(staging) {
+  const checkout = path.join(staging, "hook-release");
+  await runGitWithProgress(["clone", "--depth=1", `--branch=${HOOK_RELEASE}`, "--filter=blob:none", "--sparse", UPSTREAM, checkout]);
+  const { stdout } = await runGitWithProgress(["rev-parse", "HEAD"], { cwd: checkout });
+  if (stdout.trim() !== HOOK_REVISION) {
+    throw new Error(`GitNexus: hook release ${HOOK_RELEASE} does not match pinned revision ${HOOK_REVISION}`);
+  }
+  await runGitWithProgress(["sparse-checkout", "set", HOOK_SOURCE], { cwd: checkout });
+  return path.join(checkout, HOOK_SOURCE);
+}
 
 async function checkoutMain(staging) {
   const checkout = path.join(staging, "upstream");
@@ -63,11 +78,28 @@ export async function installGitNexusAssets({ target, checkout = checkoutMain })
       if (!(await fs.readdir(dir)).length) throw new Error(`GitNexus: no upstream ${name} found`);
       return planCopy(dir, path.join(destination, name));
     }));
-    for (const { source: file, destination: output } of plans.flat()) {
+    const hookSource = await checkoutHook(staging);
+    const hooks = path.join(destination, "hooks");
+    const hookDestination = path.join(hooks, "gitnexus");
+    const hasHooks = await checkDirectory(hooks);
+    const hasBundle = hasHooks && await checkDirectory(hookDestination);
+    await checkDirectory(hookSource, true);
+    const hookPlans = await Promise.all(GITNEXUS_HOOK_FILES.map(async (name) => {
+      const file = path.join(hookSource, name);
+      if (!(await statIfPresent(file))?.isFile()) throw new Error(`GitNexus: expected a regular hook file at ${file}`);
+      return planCopy(file, path.join(hookDestination, name));
+    }));
+    for (const { source: file, destination: output } of [
+      ...plans.flat(),
+      ...(!hasHooks ? [{ destination: hooks }] : []),
+      ...(!hasBundle ? [{ destination: hookDestination }] : []),
+      ...hookPlans.flat()
+    ]) {
       if (file) await fs.copyFile(file, output, constants.COPYFILE_EXCL);
       else await fs.mkdir(output);
     }
     return {
+      hookRelease: HOOK_RELEASE,
       agents: await buildAgentManifest(path.join(source, "agents")),
       skills: (await fs.readdir(path.join(source, "skills"), { withFileTypes: true }))
         .filter((entry) => entry.isDirectory()).map((entry) => entry.name).sort()
