@@ -428,7 +428,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   await ensureRepoPatternGitignore(target, { dryRun, silent: interactiveSetup });
 
   if (!dryRun) await doctorProject(target, { updateLock: true, dryRun, silent: interactiveSetup, output: presentation });
-  if (hindsightEnabled && !dryRun) await configureHindsight(testHooks.hindsight);
+  if (hindsightEnabled && !dryRun) await configureHindsight({ ...testHooks.hindsight, target });
   } catch (error) {
     if (!restoreOnFailure) throw error;
     progress?.fail({ detail: "failed" });
