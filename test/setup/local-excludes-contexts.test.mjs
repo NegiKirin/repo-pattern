@@ -33,7 +33,8 @@ async function fixture(t, context) {
     await fs.mkdir(target, { recursive: true });
   }
   const exclude = path.resolve(target, git(target, "rev-parse", "--git-path", "info/exclude"));
-  return { root, target, exclude };
+  const ignore = path.join(context === "linked worktree" ? target : root, ".gitignore");
+  return { root, target, exclude, ignore };
 }
 
 function provision(target, options = {}) {
@@ -43,10 +44,11 @@ function provision(target, options = {}) {
 for (const context of ["linked worktree", "nested target"]) {
   test(`${context}: provisioning resolves root-only excludes and preserves shared rules across reruns`, async (t) => {
     // protects=Git-resolved destination and root anchoring; fails_when=setup uses target/.git or prefixes patterns; no_claim=other ignore sources
-    const { root, target, exclude } = await fixture(t, context);
-    await fs.writeFile(exclude, "# user rule\n/user-output\n");
+    const { root, target, exclude, ignore } = await fixture(t, context);
+    await fs.writeFile(exclude, "# local rule\n/local-output\n");
+    await fs.writeFile(ignore, "# user rule\n/user-output\n");
     await provision(target);
-    const installed = await fs.readFile(exclude, "utf8");
+    const installed = await fs.readFile(ignore, "utf8");
     assert(installed.startsWith("# user rule\n/user-output\n"));
     assert.equal(installed.split("# BEGIN repo-pattern local excludes").length - 1, 1);
     assert.match(installed, /^\/AGENTS\.md$/m);
@@ -65,27 +67,26 @@ for (const context of ["linked worktree", "nested target"]) {
     const status = git(checkout, "status", "--porcelain", "--untracked-files=all");
     for (const relative of nestedPaths) assert(status.includes(`?? ${relative}`), status);
     if (context === "linked worktree") {
-      assert.equal(exclude, path.resolve(root, git(root, "rev-parse", "--git-path", "info/exclude")));
-      assert.equal(git(root, "check-ignore", "--no-index", "--", "AGENTS.md"), "AGENTS.md");
-      await provision(root);
+      await assert.rejects(fs.access(path.join(root, ".gitignore")), { code: "ENOENT" });
     }
+    assert.match(git(checkout, "check-ignore", "-v", "--", "AGENTS.md"), /^\.gitignore:\d+:\/AGENTS\.md\s/);
     await provision(target);
-    assert.equal(await fs.readFile(exclude, "utf8"), installed);
+    assert.equal(await fs.readFile(ignore, "utf8"), installed);
+    assert.equal(await fs.readFile(exclude, "utf8"), "# local rule\n/local-output\n");
   });
 
   test(`${context}: later failures restore shared exclude bytes or absence`, async (t) => {
-    // protects=rollback in nonstandard Git contexts; fails_when=failed setup leaves shared metadata changed; no_claim=concurrent external writers
+    // protects=rollback in nonstandard Git contexts; fails_when=failed setup changes root ignore; no_claim=concurrent external writers
     for (const before of ["# shared user rules\n/user-output\n", null]) {
-      const { root, target, exclude } = await fixture(t, context);
-      if (before === null) await fs.rm(exclude);
-      else await fs.writeFile(exclude, before);
+      const { target, exclude, ignore } = await fixture(t, context);
+      const localRules = await fs.readFile(exclude);
+      if (before !== null) await fs.writeFile(ignore, before);
       await assert.rejects(provision(target, {
         onBeforeSuccessSummary: () => { throw new Error("context setup failure"); }
       }), /context setup failure/);
-      const shared = path.resolve(root, git(root, "rev-parse", "--git-path", "info/exclude"));
-      assert.equal(exclude, shared);
-      if (before === null) await assert.rejects(fs.access(shared), { code: "ENOENT" });
-      else assert.equal(await fs.readFile(shared, "utf8"), before);
+      assert.deepEqual(await fs.readFile(exclude), localRules);
+      if (before === null) await assert.rejects(fs.access(ignore), { code: "ENOENT" });
+      else assert.equal(await fs.readFile(ignore, "utf8"), before);
     }
   });
 }

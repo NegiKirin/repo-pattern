@@ -124,15 +124,13 @@ This hook applies only to the `Agent` tool input. It is not a general worktree-p
 6. Applies the selected ECC/gstack pipeline, rules, and optional skills.
 7. Runs `doctor` after successful setup.
 
-### Local Git excludes
+### Shared Git ignore rules
 
-Setup automatically maintains one managed block in the local exclude file resolved by `git rev-parse --git-path info/exclude`. It includes the full agent/runtime list regardless of the selected integrations, without adding those entries to shared `.gitignore` rules. Existing shared rules and local rules outside the block are preserved; cleanup retains the block.
+Setup maintains one managed agent/runtime block and ensures `/.gstack/tmp/` is present in the checkout's root `.gitignore`, regardless of the selected integrations. Reruns update that block without duplicating it. Existing rules outside the block and all rules in `.git/info/exclude` are preserved. Cleanup retains the block. Setup in a linked worktree writes to that worktree's checkout, not to shared Git metadata.
 
-Linked worktrees may share this exclude destination. Setup in one worktree can therefore change ignore behavior in the other worktrees of the same repository. Rerunning setup updates the same block rather than adding another copy.
+All managed patterns are anchored at the **Git repository root**, even when `--target` points to a subdirectory. For example, setup targeting `packages/app` ignores root `/AGENTS.md`, not `/packages/app/AGENTS.md`. Check nested generated configuration with `git status --untracked-files=all` before committing.
 
-All managed patterns are anchored at the **Git repository root**, even when `--target` points to a subdirectory. For example, setup targeting `packages/app` excludes root `/AGENTS.md`, not `/packages/app/AGENTS.md`. Similarly named nested files remain visible unless another ignore rule excludes them. Do not assume generated configuration inside a nested target is ignored; check it with `git status --untracked-files=all` before committing.
-
-Local excludes do not hide changes to tracked files; setup warns without changing tracking. Outside Git, setup continues with a warning and does not initialize a repository or add a shared-ignore fallback. An unusable exclude destination stops setup before agent configuration is created. Later provisioning failures restore the previous exclude contents or prior absence; rollback refuses to overwrite rules edited during setup.
+Ignore rules do not hide changes to tracked files; setup warns without changing tracking. Outside Git, setup writes the rules to `--target`'s `.gitignore` without initializing a repository. An unusable `.gitignore` stops setup before agent configuration is created. On provisioning failure, rollback restores the previous `.gitignore` or its prior absence unless the file was edited during setup.
 
 ### Commit-message attribution protection
 
