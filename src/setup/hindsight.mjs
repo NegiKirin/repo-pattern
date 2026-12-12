@@ -43,7 +43,7 @@ const PRESET = {
   reflectBudget: "high",
   reflectTimeoutMs: 15000,
   reflectToolTimeoutMs: 330000,
-  recallOptions: { types: ["observation"], budget: "mid", max_tokens: 5000 },
+  recallOptions: { types: ["observation"], budget: "mid", max_tokens: 2000 },
   pageRefreshEveryTurns: 5,
   pageTriggerType: "cron",
   pageTriggerCron: "H * * * *",

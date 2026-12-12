@@ -56,7 +56,7 @@ test("setup migrates only Hindsight wiring and reconciles project hooks on rerun
   const preset = await get(config);
   assert.equal(preset.serverMode, "daemon");
   assert.equal(preset.surveyRefreshCommits, 5);
-  assert.deepEqual(preset.recallOptions, { types: ["observation"], budget: "mid", max_tokens: 5000 });
+  assert.deepEqual(preset.recallOptions, { types: ["observation"], budget: "mid", max_tokens: 2000 });
   assert.equal(preset.custom, true);
   await run({ mcpServers: [] });
   assert.equal((await get(projectSettings)).hooks.Stop, undefined);
