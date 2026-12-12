@@ -20,7 +20,7 @@ npm install -g @negikirin/repo-pattern
 repo-pattern setup
 ```
 
-Interactive setup uses one Ink + React wizard. It starts with the Core MCP servers selected, groups MCP servers and optional skills for easier scanning, and allows an empty MCP selection. It prompts only for values required by the selected server definitions.
+Interactive setup uses one Ink + React wizard. It starts with Context7, Tavily, and GitNexus selected, groups MCP servers and optional skills for easier scanning, and allows an empty MCP selection. It prompts only for values required by the selected server definitions.
 
 For scripts and CI, `--yes` defaults to Context7, Tavily, and GitNexus when no `--mcp` is supplied:
 
@@ -85,8 +85,9 @@ repo-pattern setup --setup-pipeline both --with-matt-pocock-skills --yes
 
 Interactive server groups:
 
-- **Core / Must have:** `context7`, `tavily`, `gitnexus`
-- **Development tools:** `chrome-devtools`, `playwright`
+- **Core / Must have:** `context7`, `hindsight`
+- **Search tools:** `tavily`
+- **Development tools:** `gitnexus`, `chrome-devtools`, `playwright`
 - **UI / shadcn:** `shadcn`, `shadcn-studio`
 
 | MCP server | Description |

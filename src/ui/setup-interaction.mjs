@@ -53,18 +53,23 @@ export async function chooseAttributionConfig(select = selectOne, text = askText
 }
 
 export function groupedMcpOptions(servers) {
-  const descriptions = Object.fromEntries(servers.map((server) => [server.value, server.hint]));
-  const groupedServers = [...DEFAULT_MCP_SERVERS, "chrome-devtools", "playwright", "shadcn", "shadcn-studio"];
-  const ungroupedServers = servers.filter((server) => !groupedServers.includes(server.value)).map((server) => server.value === "hindsight"
-    ? { ...server, hint: "Project memory: moves user hooks/MCP, retains sessions, seeds Git history and surveys the repo" }
-    : server);
+  const descriptions = {
+    ...Object.fromEntries(servers.map((server) => [server.value, server.hint])),
+    hindsight: "Project memory: moves user hooks/MCP, retains sessions, seeds Git history and surveys the repo"
+  };
+  const groups = [
+    ["Core / Must have", ["context7", ...(servers.some(({ value }) => value === "hindsight") ? ["hindsight"] : [])]],
+    ["Search tools", ["tavily"]],
+    ["Development tools", ["gitnexus", "chrome-devtools", "playwright"]],
+    ["UI / shadcn", ["shadcn", "shadcn-studio"]]
+  ];
+  const groupedServers = groups.flatMap(([, values]) => values);
+  const ungroupedServers = servers.filter((server) => !groupedServers.includes(server.value));
   return [
-    { group: true, label: "Core / Must have" },
-    ...DEFAULT_MCP_SERVERS.map((value) => ({ value, label: value, hint: descriptions[value] })),
-    { group: true, label: "Development tools" },
-    ...["chrome-devtools", "playwright"].map((value) => ({ value, label: value, hint: descriptions[value] })),
-    { group: true, label: "UI / shadcn" },
-    ...["shadcn", "shadcn-studio"].map((value) => ({ value, label: value, hint: descriptions[value] })),
+    ...groups.flatMap(([label, values]) => [
+      { group: true, label },
+      ...values.map((value) => ({ value, label: value, hint: descriptions[value] }))
+    ]),
     ...(ungroupedServers.length > 0 ? [{ group: true, label: "Other servers" }, ...ungroupedServers] : [])
   ];
 }

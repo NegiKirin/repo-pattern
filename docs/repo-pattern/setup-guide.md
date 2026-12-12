@@ -8,17 +8,18 @@ Run interactive setup when you want to choose workflow, rules, MCP servers, opti
 node bin/repo-pattern.mjs setup --target /path/to/project
 ```
 
-The MCP page starts with the Core servers selected. It groups choices as:
+The MCP page starts with `context7`, `tavily`, and `gitnexus` selected. It groups choices as:
 
-- **Core / Must have:** `context7`, `tavily`, `gitnexus`
-- **Development tools:** `chrome-devtools`, `playwright`
+- **Core / Must have:** `context7`, `hindsight`
+- **Search tools:** `tavily`
+- **Development tools:** `gitnexus`, `chrome-devtools`, `playwright`
 - **UI / shadcn:** `shadcn`, `shadcn-studio`
 
 Group headings are labels, not selectable choices. Use `↑`/`↓` to move, `Space` to toggle servers or rules, `Enter` to continue, `←` to go back, and `Esc` or `Ctrl+C` to cancel. An empty MCP selection is valid.
 
 ## Scripted setup
 
-`setup --yes` is non-interactive. Without any `--mcp` flags, it uses the Core servers:
+`setup --yes` is non-interactive. Without any `--mcp` flags, it uses `context7`, `tavily`, and `gitnexus`:
 
 ```bash
 node bin/repo-pattern.mjs setup --target /path/to/project --yes
