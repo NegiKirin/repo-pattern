@@ -52,7 +52,7 @@ async function addEccChecks(check, audit, lock, target) {
   if (managedAgentsClaimed) {
     check(audit.hasClaudeAgentsDir, ".claude/agents exists for managed ECC agents", { id: "ecc.agents-present", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
     check(isValidEccAgentProvenance(lock.ecc), ".repo-pattern/.repo-pattern.lock.json ECC agent provenance and manifest are valid", { id: "ecc.agents-provenance", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.lock });
-    check(await verifyAgentInventory(path.join(target, ".claude", "agents"), appliedAgents, lock.gitnexus?.agents), ".claude/agents exactly matches the locked ECC SHA-256 manifest", { id: "ecc.agents-match", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
+    check(await verifyAgentInventory(path.join(target, ".claude", "agents"), appliedAgents, lock.gitnexus?.agents, audit.commentReview.agentManifest), ".claude/agents exactly matches the locked ECC SHA-256 manifest", { id: "ecc.agents-match", group: "ECC", reason: "ECC rules or agent inventory do not match the managed manifest.", repair: REPAIRS.ecc });
   }
 }
 
@@ -216,6 +216,9 @@ async function collectDoctorReport(target, verbose) {
       ".claude/settings.json enabledMcpjsonServers matches selected MCP servers",
       { id: "settings.mcp-servers", group: "Settings & MCP", reason: "Generated settings or selected MCP server values do not match the expected project state.", repair: REPAIRS.settings }
     );
+  }
+  if (audit.hasRepoPatternJson && (!audit.commentReview.ruleMatches || !audit.commentReview.agentMatches)) {
+    addNotice("workspace.comment-review", "warning", "The default comment review rule or agent is missing or differs from the bundled version. Review local files before rerunning setup.");
   }
   await addEccChecks(check, audit, lock, target);
   await addGstackChecks(check, addNotice, target, lock, settings, setupPipeline);

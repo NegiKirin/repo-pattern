@@ -5,6 +5,7 @@ import { verifyAgentInventory } from "./ecc/ecc-agent-manifest.mjs";
 import { validateProjectGstack } from "./gstack/gstack.mjs";
 import { expectedOptionalSkillDirs, OPTIONAL_SKILLS } from "./skills.mjs";
 import { GITNEXUS_HOOK_FILES } from "./setup/gitnexus-assets.mjs";
+import { COMMENT_REVIEW_RULE, inspectCommentReview } from "./setup/comment-review.mjs";
 
 const HARDCODED_PATH_RE = /"\/home\/|"\/Users\/|"[A-Za-z]:\\\\/;
 const GENERATED_ATTRIBUTION_HOOK_SOURCE = "generated-attribution-removal";
@@ -92,7 +93,7 @@ export function buildAuditFindings(audit) {
     [audit.hasClaudeRulesDir && !(audit.hasOnlyManagedRules ?? audit.hasOnlyEccRulesDir), "rules.non-ecc", "unmanaged .claude/rules present"],
     [audit.hasClaudeEccRulesDir && !audit.hasManagedEccRules, "ecc.rules-unmanaged", ".claude/rules/ecc is not repo-pattern-managed"],
     [audit.hasManagedEccAgents && !audit.hasClaudeAgentsDir, "ecc.agents-missing", ".claude/agents is missing for repo-pattern-managed ECC agents"],
-    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents && !audit.hasOnlyGitNexusAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
+    [audit.hasClaudeAgentsDir && !audit.hasManagedEccAgents && !audit.hasOnlyGitNexusAgents && !audit.hasOnlyDefaultReviewAgents, "ecc.agents-unmanaged", ".claude/agents is not repo-pattern-managed"]
   ].filter(([bad]) => bad).map(([, id, message]) => ({ id, severity: "warning", message }));
 }
 
@@ -132,7 +133,11 @@ export async function auditProject(target, { output = null, silent = false } = {
     if (error.code === "ENOTDIR") return null;
     throw error;
   });
-  const hasOnlyManagedRules = ruleEntries?.every((entry) => entry.isDirectory() && (entry.name === "ecc" || patternRules.includes(entry.name))) ?? false;
+  const commentReview = await inspectCommentReview(target);
+  const hasOnlyManagedRules = ruleEntries?.every((entry) =>
+    (entry.isDirectory() && (entry.name === "ecc" || patternRules.includes(entry.name))) ||
+    (entry.name === path.basename(COMMENT_REVIEW_RULE) && commentReview.ruleMatches)
+  ) ?? false;
   const agentsDir = path.join(target, ".claude", "agents");
   const hasClaudeAgentsDir = exists(agentsDir);
   const agentEntries = await listDirNames(agentsDir);
@@ -160,7 +165,9 @@ export async function auditProject(target, { output = null, silent = false } = {
     hasClaudeScriptsDir: exists(path.join(target, ".claude", "scripts")),
     hasClaudeRulesDir: exists(path.join(target, ".claude", "rules")),
     hasClaudeAgentsDir,
-    hasOnlyGitNexusAgents: hasClaudeAgentsDir && await verifyAgentInventory(agentsDir, lock.gitnexus?.agents),
+    hasOnlyGitNexusAgents: hasClaudeAgentsDir && await verifyAgentInventory(agentsDir, lock.gitnexus?.agents, commentReview.agentMatches ? commentReview.agentManifest : []),
+    hasOnlyDefaultReviewAgents: commentReview.agentMatches && await verifyAgentInventory(agentsDir, commentReview.agentManifest),
+    commentReview,
     agentEntries,
     hasManagedEccAgents: lock.ecc?.agentsSyncedBy === "repo-pattern-auto-cache" || (lock.ecc?.appliedAgents || []).length > 0,
     hasOnlyEccRulesDir: await isOnlyEccRulesDir(target),

@@ -6,7 +6,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { auditProject } from "../../src/audit.mjs";
-import { doctorProject } from "../../src/doctor.mjs";
+import { doctorProject, inspectDoctorProject } from "../../src/doctor.mjs";
+import { applyEccRules } from "../../src/ecc/rules.mjs";
 import { GSTACK_REVIEW_SIDECARS, removeEccPluginSettings, resolveGstackCheckout, setupGstack } from "../../src/gstack/gstack.mjs";
 import { provisionProject } from "../../src/setup/provision.mjs";
 import { updateClaudePermissions } from "../../src/setup/settings.mjs";
@@ -83,6 +84,29 @@ test("full setup installs the Agent sanitizer for every pipeline and dry-run sta
         const settings = JSON.parse(await fs.readFile(path.join(target, ".claude", "settings.json"), "utf8"));
         assert.equal(settings.hooks.PreToolUse.filter((entry) => entry._repo_pattern_source === "agent-input-sanitization").length, 1);
         assert.equal(await fs.readFile(path.join(target, ".claude", "hooks", "sanitize-agent-input.mjs"), "utf8"), await fs.readFile(path.join(repoRoot, ".claude.example", "hooks", "sanitize-agent-input.mjs"), "utf8"));
+        for (const asset of ["rules/comment-review.md", "agents/comment-sicko.md"]) {
+          assert.equal(await fs.readFile(path.join(target, ".claude", asset), "utf8"), await fs.readFile(path.join(repoRoot, ".claude.example", asset), "utf8"));
+        }
+        const findings = (await auditProject(target, { silent: true })).findings;
+        assert.ok(!findings.some(({ id }) => ["rules.non-ecc", "ecc.agents-unmanaged"].includes(id)));
+        if (setupPipeline === "ecc") {
+          const agent = path.join(target, ".claude/agents/comment-sicko.md");
+          await fs.appendFile(agent, "\nLocal review instructions.\n");
+          const localContent = await fs.readFile(agent, "utf8");
+          const result = await applyEccRules({ target, silent: true });
+          assert.ok(!result.appliedAgents.some(({ path }) => path === "comment-sicko.md"));
+          assert.equal(await fs.readFile(agent, "utf8"), localContent);
+          const report = await inspectDoctorProject(target);
+          assert.ok(report.checks.every(({ ok }) => ok));
+          assert.ok(report.notices.some(({ id }) => id === "workspace.comment-review"));
+        }
+        if (setupPipeline === "none") {
+          const rule = path.join(target, ".claude/rules/comment-review.md");
+          await fs.writeFile(rule, "# Local rule\n");
+          await provisionProject({ sourceRoot: repoRoot, target, setupPipeline, mcpServers: [], migrate: true });
+          assert.equal(await fs.readFile(rule, "utf8"), "# Local rule\n");
+          await fs.access(path.join(target, ".claude/agents/comment-sicko.md"));
+        }
         if (setupPipeline === "gstack" || setupPipeline === "both") {
           const lock = JSON.parse(await fs.readFile(path.join(target, ".repo-pattern", ".repo-pattern.lock.json"), "utf8"));
           assert.equal(lock.gstack.status, "installed");
@@ -96,6 +120,9 @@ test("full setup installs the Agent sanitizer for every pipeline and dry-run sta
       await provisionProject({ sourceRoot: repoRoot, target: dryRunTarget, setupPipeline: "none", dryRun: true, mcpServers: [] });
       await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "settings.json")));
       await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", "hooks", "sanitize-agent-input.mjs")));
+      for (const asset of ["rules/comment-review.md", "agents/comment-sicko.md"]) {
+        await assert.rejects(() => fs.access(path.join(dryRunTarget, ".claude", asset)), { code: "ENOENT" });
+      }
     } finally {
       await fs.rm(dryRunTarget, { recursive: true, force: true });
     }

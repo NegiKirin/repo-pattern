@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, repoConfigPath, repoLockPath, writeJson } from "../shared/fs-utils.mjs";
 import { buildAgentManifest, inspectRegularTree } from "./ecc-agent-manifest.mjs";
+import { COMMENT_REVIEW_AGENT, readCommentReviewAsset } from "../setup/comment-review.mjs";
 import { ECC_REPO_URL, assertEccSourceMatchesHead, validateEccAgentSource } from "./ecc-source.mjs";
 
 async function snapshotFile(file) {
@@ -145,6 +146,16 @@ export async function syncEccRulesAndAgents({ target, eccCache, selectedRules, r
       if (count === total) completed += total;
     }, { requireNonEmpty: true });
     const manifest = await buildAgentManifest(agentsStage);
+    const localAgentName = path.basename(COMMENT_REVIEW_AGENT);
+    const localAgentEntry = await fs.lstat(path.join(agentsDestination, localAgentName)).catch((error) => {
+      if (error.code === "ENOENT") return null;
+      throw error;
+    });
+    if (localAgentEntry) {
+      const localAgent = await readCommentReviewAsset(target, COMMENT_REVIEW_AGENT);
+      if (!localAgent) throw new Error(`Cannot preserve .claude/${COMMENT_REVIEW_AGENT}: expected a regular file.`);
+      await fs.writeFile(path.join(agentsStage, localAgentName), localAgent, { flag: "wx" });
+    }
     await backupPaths(target, [".claude/rules/ecc"], {
       dryRun,
       progress,

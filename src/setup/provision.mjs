@@ -10,7 +10,7 @@ import { setupEcc } from "../ecc/ecc.mjs";
 import { GSTACK_UPSTREAM_COMMIT, gstackCheckoutPath, gstackStatePath, setupGstack } from "../gstack/gstack.mjs";
 import { doctorProject } from "../doctor.mjs";
 import { applyEccRules, clearEccRules } from "../ecc/rules.mjs";
-import { appendGitignoreLine, backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, removePath, repoConfigPath, repoLockPath, writeIfMissing, writePrivateJson } from "../shared/fs-utils.mjs";
+import { appendGitignoreLine, assertCopyDestinationIsNotSymlink, backupPaths, copyRecursive, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readJson, readPrivateJson, removePath, repoConfigPath, repoLockPath, writeIfMissing, writePrivateJson } from "../shared/fs-utils.mjs";
 import { copyAgentInputHook, copyGeneratedAttributionHook, rejectClaudeSymlink, writeClaudeSettings, writeLocalSettings } from "./settings.mjs";
 import { installCommitMsgHook } from "./commit-msg-hook.mjs";
 import { checkHindsightProjectMcp, configureHindsight } from "./hindsight.mjs";
@@ -20,6 +20,7 @@ import { applyOptionalSkills, OPTIONAL_SKILLS } from "../skills.mjs";
 import { planPatternBundles } from "../project-pattern-bundles.mjs";
 import { installHerdrIntegration } from "../herdr.mjs";
 import { setupLocalExcludes, restoreLocalExcludes } from "./local-excludes.mjs";
+import { installCommentReview } from "./comment-review.mjs";
 
 const TARGET_CLAUDE_MD = "";
 const BASIC_GITIGNORE_LINES = [
@@ -163,7 +164,7 @@ function lockConfig(target, setupPipeline, lock = {}, pipelineStatus = {}, planT
   };
 }
 
-async function snapshotProvisionState(target, { dryRun = false, patternRules = false, gstack = false, managedIgnoreFile } = {}) {
+async function snapshotProvisionState(target, { dryRun = false, gstack = false, managedIgnoreFile } = {}) {
   if (dryRun) return null;
   const files = [
     path.join(target, "CLAUDE.md"),
@@ -194,7 +195,7 @@ async function snapshotProvisionState(target, { dryRun = false, patternRules = f
   const snapshotRoot = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-provision-transaction-"));
   const directories = [
     { path: path.join(target, ".claude", "agents"), snapshot: path.join(snapshotRoot, "agents") },
-    { path: path.join(target, ".claude", "rules", ...(patternRules ? [] : ["ecc"])), snapshot: path.join(snapshotRoot, "rules") },
+    { path: path.join(target, ".claude", "rules"), snapshot: path.join(snapshotRoot, "rules") },
     { path: path.join(target, ".claude", "hooks"), snapshot: path.join(snapshotRoot, "hooks") },
     { path: path.join(target, ".claude", "skills"), snapshot: path.join(snapshotRoot, "skills") },
     { path: path.join(target, ".repo-pattern", "cache"), snapshot: path.join(snapshotRoot, "cache") },
@@ -244,6 +245,11 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   if (planTuneHooks && !usesGstack(setupPipeline)) throw new Error("--with-plan-tune-hooks requires --setup-pipeline gstack or both.");
   if (!interactiveSetup) presentation.summary?.("Provisioning target", [["Target", target]]);
   await rejectClaudeSymlink(target, { dryRun });
+  if (!dryRun) {
+    for (const directory of ["rules", "agents"]) {
+      await assertCopyDestinationIsNotSymlink(path.resolve(target, ".claude", directory));
+    }
+  }
   const audit = await auditProject(target, { silent: interactiveSetup });
   if (!interactiveSetup) presentation.audit?.(audit);
 
@@ -294,7 +300,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   }
   const localExcludes = await setupLocalExcludes(target, { dryRun, basicLines: BASIC_GITIGNORE_LINES, silent: interactiveSetup });
   try {
-  const provisionSnapshot = await snapshotProvisionState(target, { dryRun, patternRules: bundlePlan.length > 0, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline), managedIgnoreFile: localExcludes.file });
+  const provisionSnapshot = await snapshotProvisionState(target, { dryRun, gstack: bundlePlan.length > 0 && usesGstack(setupPipeline), managedIgnoreFile: localExcludes.file });
   let backupRoot = null;
   const lockPath = repoLockPath(target);
   let eccStatus = null;
@@ -361,6 +367,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       ? await applyEccRules({ target, dryRun, ruleMode, rules, progress, silent: interactiveSetup, output: presentation })
       : await clearEccRules({ target, dryRun, silent: interactiveSetup });
     if (eccRulesResult?.warnings) eccWarnings = eccRulesResult.warnings;
+    setupWarnings.push(...await installCommentReview(target, { dryRun, silent: interactiveSetup }));
     if (hasPluginOnlySkills) progress?.beginGroup?.("skills");
     await applyOptionalSkills({
       target,
