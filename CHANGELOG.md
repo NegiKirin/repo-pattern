@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.5] - 2026-12-13
+
+### Added
+
+- Add opt-in setup for Python, TypeScript/JavaScript, and Rust language servers and their official Claude Code plugins. Choose LSPs after ECC rules and before MCP, or use repeatable `--with-lsp` flags in scripted setup. ([#158](https://github.com/NegiKirin/repo-pattern/pull/158))
+
 ## [1.3.4] - 2026-12-13
 
 ### Changed
