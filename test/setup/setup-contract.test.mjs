@@ -91,7 +91,7 @@ test("setup wizard preserves state pruning, page order, validation, and terminal
   const pages = wizardPages(initial, data);
   // protects=version-aware bypass disclosure and safe opt-in copy; fails_when=supported scope/no-overwrite facts are missing or old versions claim global scope; no_claim=page data alone does not prove physical-terminal wrapping.
   const supportedPermission = wizardPages({ ...initial }, { ...data, claudeCodeVersion: "2.1.257" }).find((page) => page.id === "permission");
-  assert.equal(supportedPermission.note, "Enabling bypass permissions in ~/.claude/settings.json affects every project. Existing settings will not be overwritten.");
+  assert.equal(supportedPermission.note, "Enabling bypass permissions in ~/.claude/settings.json affects every project. Existing settings other than permissions.defaultMode are preserved.");
   assert.deepEqual(supportedPermission.options.map((option) => option.value), ["deny", "allow"]);
   assert.equal(pages.find((page) => page.id === "permission").note, "Claude Code uses project-scoped bypassPermissions settings.");
   assert.match(wizardPages({ ...initial, migrationChoice: "pending" }, { ...data, claudeCodeVersion: "2.1.257", legacyBypass: true }).find((page) => page.id === "permission").note, /Legacy project bypassPermissions detected/);
