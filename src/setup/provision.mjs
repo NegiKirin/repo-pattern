@@ -5,6 +5,7 @@ import path from "node:path";
 import { auditProject } from "../audit.mjs";
 import { cleanupProject } from "../cleanup.mjs";
 import { generateMcp } from "../mcp.mjs";
+import { installLanguageServers } from "./lsp.mjs";
 import { setupEcc } from "../ecc/ecc.mjs";
 import { GSTACK_UPSTREAM_COMMIT, gstackCheckoutPath, gstackStatePath, setupGstack } from "../gstack/gstack.mjs";
 import { doctorProject } from "../doctor.mjs";
@@ -235,7 +236,7 @@ async function removeProvisionSnapshot(snapshot) {
   if (snapshot) await fs.rm(snapshot.snapshotRoot, { recursive: true, force: true });
 }
 
-export async function provisionProject({ sourceRoot, target, setupPipeline = "ecc", mattPocockSkills = false, planTuneHooks = false, mcpServers = [], mcpValues = {}, dryRun = false, force = false, migrate = false, localSettingsEnv = null, effortLevel = "medium", attributionConfig = { mode: "off" }, permissionConfig = { bypass: "deny" }, ruleMode = "auto", rules = null, applyRules = null, optionalSkills = [], interactiveSetup = false, output = null, progressAdapter = null, renderProgress = null, onBeforeSuccessSummary = null, resolveGstackCheckout, testHooks = {} }) {
+export async function provisionProject({ sourceRoot, target, setupPipeline = "ecc", mattPocockSkills = false, planTuneHooks = false, mcpServers = [], mcpValues = {}, dryRun = false, force = false, migrate = false, localSettingsEnv = null, effortLevel = "medium", attributionConfig = { mode: "off" }, permissionConfig = { bypass: "deny" }, ruleMode = "auto", rules = null, applyRules = null, optionalSkills = [], lspLanguages = [], interactiveSetup = false, output = null, progressAdapter = null, renderProgress = null, onBeforeSuccessSummary = null, resolveGstackCheckout, testHooks = {} }) {
   const presentation = output || {};
   const createProgress = progressAdapter?.create || (() => null);
   if (!SETUP_PIPELINES.includes(setupPipeline)) throw new Error(`Unknown setup pipeline: ${setupPipeline}. Available: ${SETUP_PIPELINES.join(", ")}`);
@@ -469,6 +470,10 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     }
   }
 
+  const lspResults = await installLanguageServers({ target, languages: lspLanguages, dryRun, ...testHooks.lsp });
+  setupWarnings.push(...lspResults.flatMap(({ warning }) => warning ? [warning] : []));
+  const lspSummary = lspResults.flatMap(({ label, detail }) => detail ? [[`${label} LSP`, detail]] : []);
+
   let commitMsgHook;
   try {
     commitMsgHook = await installCommitMsgHook({ target, sourceRoot, dryRun });
@@ -518,6 +523,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   const bundleSummary = bundlePreview.map((entry, index) => [index ? "" : dryRun ? "Project pattern preview" : "Project patterns", entry]);
   const compactSummary = [
     ...bundleSummary,
+    ...lspSummary,
     ...(warnings.length > 0 ? [["Warnings", warnings.join("; ")]] : []),
     ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; no files written" : mattGuidance[0]]] : [])
   ];
@@ -528,6 +534,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
     ["Setup pipeline", setupPipeline],
     ["Pipeline scope", setupPipelineScope(setupPipeline)],
     ...bundleSummary,
+    ...lspSummary,
     ...(mattPocockSkills ? [["Matt Pocock's Skills", dryRun ? "would configure plugin; not installed or downloaded" : mattGuidance[0]]] : []),
     ...(usesGstack(setupPipeline) ? [["gstack", "installed at .claude/skills/gstack"], ["Plan-tune hooks", planTuneHooks ? "installed in .claude/settings.json" : "not installed"]] : []),
     [dryRun ? "Would write" : "Written", `CLAUDE.md (if missing), .claude/, .mcp.json, .repo-pattern/.repo-pattern.json, .repo-pattern/.repo-pattern.lock.json${optionalSkills.length ? ", optional skill/plugin config" : ""}`],

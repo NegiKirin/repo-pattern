@@ -346,6 +346,7 @@ assert.deepEqual(setupRetryOptions({
   },
   ruleConfig: { applyRules: false, ruleMode: "auto", rules: [] },
   optionalSkills: ["nextjs-pattern"],
+  lspLanguages: ["rust"],
   effortLevel: "ultracode",
   localSettingsEnv: {
     ANTHROPIC_BASE_URL: "https://example.com/v1",
@@ -368,6 +369,7 @@ assert.deepEqual(setupRetryOptions({
   ruleMode: "auto",
   rules: [],
   optionalSkills: ["nextjs-pattern"],
+  lspLanguages: ["rust"],
   effortLevel: "ultracode",
   localSettingsEnv: {
     ANTHROPIC_BASE_URL: "https://example.com/v1",

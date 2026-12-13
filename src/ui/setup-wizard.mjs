@@ -46,7 +46,7 @@ function selectedMattPocockSkills(values) {
 
 function valueForPage(state, page) {
   if (page.id === "pipeline") return pipelineValues(state.setupPipeline, state.mattPocockSkills);
-  if (page.id === "mcpServers") return state.mcpServers || [];
+  if (page.id === "mcpServers" || page.id === "lspLanguages") return state[page.id] || [];
   if (page.id === "rules") return state.rules;
   if (page.id === "optionalSkills") return state.optionalSkills;
   if (page.id === "planTuneHooks") return state.planTuneHooks ? "yes" : "no";
@@ -96,6 +96,7 @@ export function wizardPages(state, data) {
     { id: "pipeline", title: "Choose setup workflow", kind: "many", options: PIPELINE_OPTIONS },
     ...(!usesEcc(state.setupPipeline) ? [{ id: "installRules", title: "Install project-local ECC rules & agents?", kind: "one", options: [{ value: false, label: "No" }, { value: true, label: "Yes" }] }] : []),
     ...rulePages,
+    { id: "lspLanguages", title: "Install language servers (LSP)", note: "Optional. Missing binaries are installed globally or in the Rust toolchain; plugins are enabled locally.", kind: "many", options: data.lspOptions ?? [] },
     { id: "mcpServers", title: "Choose MCP servers", kind: "many", options: options(data.mcpServers) },
     ...(mcpInputs(state, data).length ? [{ id: "mcpInputs", title: "MCP secret", kind: "mcpInputs", fields: mcpInputs(state, data) }] : []),
     { id: "optionalSkills", title: "Optional external skills", kind: "many", options: options(data.optionalSkills) },

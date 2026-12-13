@@ -4,6 +4,7 @@ import { collectMcpValues, mcpInputFields, persistedMcpValues, readMcpConfig, li
 import { groupedOptionalSkillOptions, OPTIONAL_SKILLS } from "../skills.mjs";
 import { ECC_RULE_PACKS, selectEccRules } from "../ecc/ecc-rules.mjs";
 import { runSetupWizard } from "./setup-wizard.mjs";
+import { lspOptions } from "../setup/lsp.mjs";
 
 export const DEFAULT_MCP_SERVERS = ["context7", "tavily", "gitnexus"];
 export const defaultMcpServers = DEFAULT_MCP_SERVERS;
@@ -104,9 +105,10 @@ export function localSettingsFields(retryLocalSettingsEnv, promptInitialValues) 
   }));
 }
 
-export function setupInteractionData({ claudeCodeVersion, autoRules, availableMcpServers, mcpDefinitions, retryLocalSettingsEnv, promptInitialValues }) {
+export function setupInteractionData({ claudeCodeVersion, autoRules, availableMcpServers, mcpDefinitions, retryLocalSettingsEnv, promptInitialValues, detectedLanguages }) {
   return {
     claudeCodeVersion,
+    lspOptions: lspOptions(detectedLanguages),
     mcpServers: groupedMcpOptions(availableMcpServers.map((name) => ({ value: name, label: name, hint: mcpDefinitions[name]?.[name]?.description }))),
     mcpInputs: (selectedServers) => mcpInputFields(Object.assign({}, ...selectedServers.map((name) => mcpDefinitions[name] || {}))),
     ruleModes: [

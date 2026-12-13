@@ -88,6 +88,25 @@ test("invalid command output is diagnostic-only", () => {
   assert.match(result.stderr.toString(), /^Unknown command: not-a-command\n$/);
 });
 
+test("scripted LSP flags validate and preview each selected language once", async () => {
+  const target = await mkdtemp(path.join(os.tmpdir(), "repo-pattern-lsp-preview-"));
+  try {
+    const args = ["setup", "--target", target, "--setup-pipeline", "none", "--mcp", "context7", "--yes", "--dry-run"];
+    const invalid = runCli([...args, "--with-lsp", "go"]);
+    assert.equal(invalid.status, 2);
+    assert.match(invalid.stderr.toString(), /Unknown LSP language/);
+    const result = runCli([...args, "--with-lsp", "rust", "--with-lsp", "typescript", "--with-lsp", "rust"]);
+    assert.equal(result.status, 0, result.stderr.toString());
+    const output = result.stdout.toString();
+    assert.equal([...output.matchAll(/Rust LSP/g)].length, 1);
+    assert.match(output, /TypeScript \/ JavaScript LSP/);
+    assert.doesNotMatch(output, /Python LSP/);
+    assert.deepEqual(await fs.readdir(target), []);
+  } finally {
+    await rm(target, { recursive: true, force: true });
+  }
+});
+
 test("noninteractive dry-run reports a preview without writing", async () => {
   // protects=none-pipeline dry-run status, preview semantics, target identity, and no-write behavior; fails_when=dry-run claims failure, omits the target/preview, or creates workspace files; no_claim=incidental whitespace, ANSI bytes, or live upstream output.
   const target = await mkdtemp(path.join(os.tmpdir(), "repo-pattern-cli-dry-run-"));

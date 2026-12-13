@@ -54,6 +54,7 @@ Setup UI:
   --force        Reapply setup over repo-pattern-managed state
   --with-rules               Install auto-detected project-local ECC rules on any pipeline
                              ECC/both install rules by default; gstack/none opt in with this flag
+  --with-lsp <language>     Install optional LSP (python, typescript, rust); repeatable
   --with-skill <name>        Opt in to external skills/plugins (taste, document-specialist, ui-ux-pro-max, impeccable, huashu-design, nextjs-pattern, rust-web-service-pattern, fastapi-pattern, herdr)
   --with-skills <a,b>        Comma-separated optional skills
   --yes                      Run setup non-interactively

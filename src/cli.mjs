@@ -3,6 +3,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import packageJson from "../package.json" with { type: "json" };
 import { listAvailableMcpServers } from "./mcp.mjs";
+import { LSP_LANGUAGES } from "./setup/lsp.mjs";
 import { readJson } from "./shared/fs-utils.mjs";
 import { invalidOptionalSkills, OPTIONAL_SKILLS } from "./skills.mjs";
 
@@ -34,6 +35,7 @@ async function parseArgs(argv) {
     command: command || "help",
     target: ".",
     mcpServers: [],
+    lspLanguages: [],
     setupPipeline: "ecc",
     mattPocockSkills: false,
     planTuneHooks: false,
@@ -50,6 +52,7 @@ async function parseArgs(argv) {
     const arg = rest[i];
     if (arg === "--target") options.target = requiredOptionValue(rest, i++, arg);
     else if (arg === "--mcp") options.mcpServers.push(requiredOptionValue(rest, i++, arg));
+    else if (arg === "--with-lsp") options.lspLanguages.push(requiredOptionValue(rest, i++, arg));
     else if (arg === "--setup-pipeline") options.setupPipeline = requiredOptionValue(rest, i++, arg);
     else if (arg === "--with-matt-pocock-skills") options.mattPocockSkills = true;
     else if (arg === "--with-plan-tune-hooks") options.planTuneHooks = true;
@@ -84,6 +87,15 @@ async function parseArgs(argv) {
   }
 
   options.mcpServers = [...new Set(options.mcpServers)];
+  options.lspLanguages = [...new Set(options.lspLanguages)];
+  if (options.lspLanguages.some((language) => !LSP_LANGUAGES.includes(language))) {
+    console.error(`Unknown LSP language. Available: ${LSP_LANGUAGES.join(", ")}`);
+    process.exit(2);
+  }
+  if (options.lspLanguages.length && !["setup", "help"].includes(options.command)) {
+    console.error("--with-lsp is only supported by setup.");
+    process.exit(2);
+  }
 
   const invalidSkills = invalidOptionalSkills(options.optionalSkills);
   if (invalidSkills.length > 0) {
@@ -164,6 +176,7 @@ Setup UI:
   --force        Reapply setup over repo-pattern-managed state
   --with-rules               Install auto-detected project-local ECC rules on any pipeline
                              ECC/both install rules by default; gstack/none opt in with this flag
+  --with-lsp <language>     Install optional LSP (${LSP_LANGUAGES.join(", ")}); repeatable
   --with-skill <name>        Opt in to external skills/plugins (${optionalSkillNames})
   --with-skills <a,b>        Comma-separated optional skills
   --yes                      Run setup non-interactively`);
