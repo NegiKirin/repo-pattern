@@ -12,7 +12,7 @@ import { provisionProject } from "../../src/setup/provision.mjs";
 import { setupOptionsFromLock, setupProject, setupRetryOptions } from "../../src/setup/setup.mjs";
 import { style } from "../../src/ui/prompt.mjs";
 import { chooseAttributionConfig, chooseMcpConfig, chooseMcpValues, chooseOptionalSkills, choosePermissionConfig, localSettingsPromptOptions } from "../../src/ui/setup-interaction.mjs";
-import { SetupWizard, effortColor, nextEffortCursor, nextMenuCursor, previousPageIndex, pruneWizardState, renderEffortOptions, wizardPages } from "../../src/ui/setup-wizard.mjs";
+import { SetupWizard, effortColor, nextEffortCursor, nextMenuCursor, pruneWizardState, renderEffortOptions, wizardPages } from "../../src/ui/setup-wizard.mjs";
 
 const data = {
   claudeCodeVersion: "1.0.0",
@@ -99,7 +99,10 @@ test("setup wizard preserves state pruning, page order, validation, and terminal
   assert.equal(pruneWizardState(initial, data).planTuneHooks, true);
   assert.ok(pages.some((page) => page.id === "mcpServers"));
   assert.ok(pages.some((page) => page.id === "rules"));
-  assert.equal(previousPageIndex(pages, pages.findIndex((page) => page.id === "mcpServers")), pages.findIndex((page) => page.id === "rules"));
+  for (const [state, preceding] of [[initial, "rules"], [{ ...initial, ruleMode: "auto" }, "ruleMode"], [{ ...initial, setupPipeline: "none", applyRules: false }, "installRules"]]) {
+    const ids = wizardPages(state, data).map(({ id }) => id);
+    assert.deepEqual(ids.slice(ids.indexOf("mcpServers") - 2, ids.indexOf("mcpServers") + 1), [preceding, "lspLanguages", "mcpServers"]);
+  }
   assert.deepEqual(pages.find((page) => page.id === "mcpInputs").fields.map((field) => field.name), ["CONTEXT7_API_KEY"]);
   assert.equal(pages.findIndex((page) => page.id === "mcpInputs") < pages.findIndex((page) => page.id === "optionalSkills"), true);
   assert.deepEqual(pruneWizardState({ ...initial, mcpServers: [] }, data).mcpValues, {});
@@ -117,6 +120,18 @@ test("setup wizard preserves state pruning, page order, validation, and terminal
     assert.deepEqual(state.permissionConfig, { bypass: bypass === "user" || bypass === "preserve" ? "deny" : bypass });
   }
   assert.deepEqual(pruneWizardState({ ...initial, permissionConfig: { bypass: "user" }, retryChoice: "retry" }, data).permissionConfig, { bypass: "user" });
+
+  const lspWizard = render(React.createElement(SetupWizard, { initialState: initial, data: { ...data, lspOptions: [{ value: "rust", label: "Rust", hint: "Detected" }] }, initialPageId: "lspLanguages", done: () => {} }));
+  assert.match(lspWizard.lastFrame(), /○ Rust — Detected/);
+  lspWizard.stdin.write(" ");
+  await waitForFrame(lspWizard, /◉ Rust/);
+  await new Promise((resolve) => setImmediate(resolve));
+  lspWizard.stdin.write("\r");
+  await waitForFrame(lspWizard, /Choose MCP servers/);
+  await new Promise((resolve) => setImmediate(resolve));
+  lspWizard.stdin.write("\u001b[D");
+  await waitForFrame(lspWizard, /◉ Rust/);
+  lspWizard.unmount();
 
   const serverWizard = render(React.createElement(SetupWizard, { initialState: { ...initial, setupPipeline: "none", applyRules: false, optionalSkills: [] }, data, initialPageId: "mcpServers", done: () => {} }));
   assert.match(serverWizard.lastFrame(), /Core \/ Must have/);

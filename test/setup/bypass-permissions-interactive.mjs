@@ -47,7 +47,7 @@ export async function runInteractiveSetupCase({ root, name, settings, choice, ex
     const { setupProject } = await import(pathToFileURL(repo + "/src/setup/setup.mjs"));
     let display = "";
     const handled = new Set();
-    const keys = ["Run migrate?", "Choose setup workflow", "Install project-local ECC rules & agents?", "Choose ECC rule detection mode", "Choose MCP servers", "MCP secret", "Optional external skills", "Configure third-party provider & models", "Choose effort level", "Allow bypass permissions mode?", "Commit attribution?", "Run setup now?"];
+    const keys = ["Run migrate?", "Choose setup workflow", "Install project-local ECC rules & agents?", "Choose ECC rule detection mode", "Install language servers (LSP)", "Choose MCP servers", "MCP secret", "Optional external skills", "Configure third-party provider & models", "Choose effort level", "Allow bypass permissions mode?", "Commit attribution?", "Run setup now?"];
     let pending;
     let frame = "";
     let lastFrame = "";

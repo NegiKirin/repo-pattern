@@ -17,6 +17,12 @@ For a fresh interactive setup without `--mcp`, the MCP page starts with `context
 
 Group headings are labels, not selectable choices. Use `↑`/`↓` to move, `Space` to toggle servers or rules, `Enter` to continue, `←` to go back, and `Esc` or `Ctrl+C` to cancel. An empty MCP selection is valid.
 
+### Language servers
+
+After ECC rule selection and before MCP selection, choose **Install language servers (LSP)**. Python, TypeScript/JavaScript, and Rust are optional. Detected languages are marked but not selected automatically. After confirmation, setup checks for the selected binaries, installs missing ones with npm global or rustup, and enables the corresponding official plugins locally in the target repository. Setup never uses `sudo`. Skipping this page does not remove existing tools or plugins. `--dry-run` previews the LSP actions without running them.
+
+For scripted setup, pass repeatable flags such as `--yes --with-lsp typescript --with-lsp rust`. Without `--with-lsp`, scripted setup does not install language servers. After installation, start a new Claude Code session or run `/reload-plugins`.
+
 ## Scripted setup
 
 `setup --yes` is non-interactive. Without any `--mcp` flags, it uses `context7`, `tavily`, and `gitnexus`:
