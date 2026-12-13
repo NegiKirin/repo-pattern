@@ -79,7 +79,7 @@ export async function runInteractiveSetupCase({ root, name, settings, choice, ex
           action += ":text";
           key = "https://" + "provider.example/v1";
         }
-      } else if (title === "Allow bypass permissions mode?" && choice !== "deny" && !/›\\s+Yes/.test(frame)) {
+      } else if (title === "Allow bypass permissions mode?" && choice === "accept" && !/›\\s+Yes/.test(frame)) {
         action += ":select";
         key = "\\u001b[B";
       }

@@ -234,10 +234,25 @@ export async function runBypassPermissionChecks() {
     assert.equal((await fs.stat(path.dirname(settingsPath))).mode & 0o777, 0o700);
     assert.equal((await setUserBypassPermission({ accepted: true, settingsPath })).alreadyEnabled, true);
 
-    await fs.writeFile(settingsPath, JSON.stringify({ unrelated: true, permissions: { allow: ["Read(*)"] } }));
+    const existingSettings = { unrelated: true, permissions: { defaultMode: "default", allow: ["Read(*)"] } };
+    await fs.writeFile(settingsPath, JSON.stringify(existingSettings));
+    await fs.chmod(settingsPath, 0o640);
     const original = await fs.readFile(settingsPath);
-    assert.match((await setUserBypassPermission({ accepted: true, settingsPath })).message, /Cannot safely update existing user settings/);
-    assert.deepEqual(await fs.readFile(settingsPath), original);
+    for (const accepted of [false, undefined, "false"]) {
+      assert.equal((await setUserBypassPermission({ accepted, settingsPath })).changed, false);
+      assert.deepEqual(await fs.readFile(settingsPath), original);
+    }
+    assert.equal((await setUserBypassPermission({ accepted: true, settingsPath })).changed, true);
+    const expectedSettings = { ...existingSettings, permissions: { ...existingSettings.permissions, defaultMode: "bypassPermissions" } };
+    assert.deepEqual(JSON.parse(await fs.readFile(settingsPath, "utf8")), expectedSettings);
+    assert.equal((await fs.stat(settingsPath)).mode & 0o777, 0o640);
+
+    const existingHome = path.join(root, "existing-user-home");
+    const existingUserSettings = path.join(existingHome, ".claude", "settings.json");
+    await fs.mkdir(path.dirname(existingUserSettings), { recursive: true });
+    await fs.writeFile(existingUserSettings, JSON.stringify(existingSettings));
+    await runInteractiveSetupCase({ root, name: "existing-user-accepts", home: existingHome, choice: "accept", expectedUserBypass: "bypassPermissions", expectUserSettings: true });
+    assert.deepEqual(JSON.parse(await fs.readFile(existingUserSettings, "utf8")), expectedSettings);
     await fs.writeFile(settingsPath, JSON.stringify({ permissions: { disableBypassPermissionsMode: "disable" } }));
     assert.match((await setUserBypassPermission({ accepted: true, settingsPath })).message, /disableBypassPermissionsMode=disable/);
     await fs.writeFile(settingsPath, "{");
@@ -286,6 +301,31 @@ export async function runBypassPermissionChecks() {
     const existingDirectoryPath = path.join(root, "existing-dir", ".claude");
     await fs.mkdir(existingDirectoryPath, { recursive: true, mode: 0o755 });
     assert.equal((await setUserBypassPermission({ accepted: true, settingsPath: path.join(existingDirectoryPath, "settings.json") })).changed, true);
+    const symlinkPath = path.join(root, "linked-settings.json");
+    await fs.writeFile(settingsPath, JSON.stringify(existingSettings));
+    await fs.symlink(settingsPath, symlinkPath);
+    const linkedDirectory = path.join(root, "linked-directory");
+    await fs.symlink(root, linkedDirectory, "dir");
+    for (const file of [symlinkPath, path.join(linkedDirectory, "settings.json")]) {
+      assert.equal((await setUserBypassPermission({ accepted: true, settingsPath: file })).changed, false);
+      assert.deepEqual(await fs.readFile(settingsPath), original);
+    }
+
+    const newer = JSON.stringify({ concurrent: true });
+    const originalChmod = fs.chmod;
+    fs.chmod = async (file, mode) => {
+      await originalChmod(file, mode);
+      await fs.writeFile(settingsPath, newer);
+    };
+    try {
+      const result = await setUserBypassPermission({ accepted: true, settingsPath });
+      assert.equal(result.changed, false);
+      assert.match(result.message, /settings changed during setup/);
+      assert.equal(await fs.readFile(settingsPath, "utf8"), newer);
+    } finally {
+      fs.chmod = originalChmod;
+    }
+
     const originalLink = fs.link;
     fs.link = async (source, destination) => {
       if (destination.endsWith("exists/settings.json")) {

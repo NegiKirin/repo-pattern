@@ -158,7 +158,7 @@ export async function choosePermissionConfig({ claudeCodeVersion, migrationChoic
     return { bypass: "preserve" };
   }
   const bypass = selectedBypass ?? await selectOne({
-    message: supported ? `Allow bypass permissions mode? ${BYPASS_USER_SCOPE_DISCLOSURE} If a settings file exists, you must add this manually.` : "Step 5/6 — Allow bypass permissions mode?",
+    message: supported ? `Allow bypass permissions mode? ${BYPASS_USER_SCOPE_DISCLOSURE}` : "Step 5/6 — Allow bypass permissions mode?",
     options: [{ value: "deny", label: "No", description: "disable bypass permissions mode" }, { value: "allow", label: "Yes", description: supported ? "enable in user settings for every project" : "default to bypassPermissions" }],
     initialValue: "deny"
   });
