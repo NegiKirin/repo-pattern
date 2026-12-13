@@ -14,10 +14,7 @@
       "Bash(git push *)",
       "Bash(git reset *)",
       "Bash(git clean *)",
-      "Bash(rm *)",
-      "Bash(sudo *)",
-      "Bash(chmod *)",
-      "Bash(chown *)"
+      "Bash(sudo *)"
     ],
     "defaultMode": "default",
     "disableBypassPermissionsMode": "disable"
