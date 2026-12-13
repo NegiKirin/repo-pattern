@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.3.4] - 2026-12-13
+
+### Changed
+
+- Remove the default confirmation rules for `rm`, `chmod`, and `chown` from newly generated settings. Existing settings are unchanged. ([#156](https://github.com/NegiKirin/repo-pattern/pull/156))
+
+### Fixed
+
+- Apply explicit setup consent for bypass mode to existing user settings without dropping unrelated keys. ([#155](https://github.com/NegiKirin/repo-pattern/pull/155))
+
 ## [1.3.3] - 2026-12-13
 
 ### Added
