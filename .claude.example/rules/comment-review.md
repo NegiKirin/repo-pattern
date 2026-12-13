@@ -1,5 +1,3 @@
 # Comment review
 
-During code review, delegate one independent comment pass to `comment-sicko` alongside the usual review. Pass the same diff (or changed hunks with file and line information) and scope. Wait for the result, verify findings, and include actionable ones in the review without duplicating other findings. If the agent cannot run, say that the independent comment pass was skipped.
-
-Review only. Do not apply comment or code changes unless the caller requests fixes.
+During code review, have `comment-sicko` independently review the same diff or scoped hunks with file and line numbers. Wait for its report; verify and merge actionable findings without duplicates. If it cannot run, report the skipped pass. Apply fixes only when requested.
