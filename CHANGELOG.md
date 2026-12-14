@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.6] - 2026-12-14
+
+### Added
+
+- Install a comment-review rule and the read-only `comment-sicko` agent by default in every setup pipeline. The agent independently reviews changed comments across languages and complements the existing code review. ([#160](https://github.com/NegiKirin/repo-pattern/pull/160))
+
 ## [1.3.5] - 2026-12-13
 
 ### Added
