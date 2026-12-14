@@ -61,11 +61,12 @@ export async function buildAgentManifest(root) {
   return await Promise.all(files.map(async (file) => ({ path: posixRelative(root, file), sha256: await sha256(file) })));
 }
 
-export async function verifyAgentInventory(root, manifest, gitnexusAgents = []) {
+export async function verifyAgentInventory(root, manifest, ...companions) {
   if (!validateAgentManifest(manifest)) return false;
-  if (!Array.isArray(gitnexusAgents) || (gitnexusAgents.length && !validateAgentManifest(gitnexusAgents))) return false;
+  const inventories = companions.map((entries) => entries === undefined ? [] : entries);
+  if (inventories.some((entries) => !Array.isArray(entries) || (entries.length && !validateAgentManifest(entries)))) return false;
   const eccPaths = new Set(manifest.map((entry) => entry.path));
-  const companion = new Map(gitnexusAgents.map((entry) => [entry.path, entry.sha256]));
+  const companion = new Map(inventories.flat().map((entry) => [entry.path, entry.sha256]));
   try {
     const agents = await buildAgentManifest(root);
     return JSON.stringify(agents.filter((entry) => eccPaths.has(entry.path) || companion.get(entry.path) !== entry.sha256)) === JSON.stringify(manifest);

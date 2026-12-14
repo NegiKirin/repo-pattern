@@ -47,7 +47,13 @@ Available setup pipelines:
 - `ecc` (default): project-scoped ECC.
 - `gstack`: project-local gstack at `.claude/skills/gstack`.
 - `both`: ECC plus project-local gstack.
-- `none`: base project metadata only.
+- `none`: base workspace without ECC or gstack.
+
+### Default comment review
+
+Every pipeline installs the project rule `.claude/rules/comment-review.md` and the read-only `.claude/agents/comment-sicko.md` reviewer. During the project's code review step, the rule asks Claude to delegate a separate pass over the same diff. It does not replace `/code-review` or register a hook.
+
+The reviewer reports redundant narration, misleading workaround explanations, and constraints that code or tests could enforce. It works across languages and keeps useful API contracts, safety documentation, legal notices, and external constraints. It reports findings without editing files. Setup preserves existing local variants and reports conflicts instead of overwriting them.
 
 Matt Pocock's Skills is an independent workflow checkbox and CLI boolean. The four combinations below keep the existing pipeline unchanged:
 

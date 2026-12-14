@@ -55,6 +55,8 @@
     "bin/repo-pattern.mjs",
     "src/",
     ".claude.example/CLAUDE.md",
+    ".claude.example/agents/comment-sicko.md",
+    ".claude.example/rules/comment-review.md",
     ".claude.example/settings.example.json",
     ".claude.example/settings.local.example.json",
     ".claude.example/hooks/remove-generated-attribution.mjs",

@@ -172,7 +172,7 @@ export async function scanCopyTree(source) {
   return { entries, files, bytes };
 }
 
-async function assertCopyDestinationIsNotSymlink(target) {
+export async function assertCopyDestinationIsNotSymlink(target) {
   const parsed = path.parse(target);
   let current = parsed.root;
   for (const part of target.slice(parsed.root.length).split(path.sep).filter(Boolean)) {

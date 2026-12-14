@@ -170,6 +170,8 @@ for (const failure of ["rule staging", "agent staging", "rule promotion", "agent
     await fs.writeFile(path.join(transactionFailureTarget, ".claude", "rules", "ecc", "old", "rule.md"), "old rule", "utf8");
     await fs.mkdir(path.join(transactionFailureTarget, ".claude", "agents"), { recursive: true });
     await fs.writeFile(path.join(transactionFailureTarget, ".claude", "agents", "old-agent.md"), "old", "utf8");
+    const commentAgent = path.join(transactionFailureTarget, ".claude", "agents", "comment-sicko.md");
+    await fs.writeFile(commentAgent, "local reviewer", "utf8");
     await fs.writeFile(path.join(transactionFailureTarget, ".claude", "CLAUDE.md"), "old guidance\n", "utf8");
     await fs.mkdir(path.join(transactionFailureTarget, ".repo-pattern"), { recursive: true });
     const transactionConfig = "{\"before\":true}\n";
@@ -196,6 +198,7 @@ for (const failure of ["rule staging", "agent staging", "rule promotion", "agent
     );
     assert.equal(await fs.readFile(path.join(transactionFailureTarget, ".claude", "rules", "ecc", "old", "rule.md"), "utf8"), "old rule");
     assert.equal(await fs.readFile(path.join(transactionFailureTarget, ".claude", "agents", "old-agent.md"), "utf8"), "old");
+    assert.equal(await fs.readFile(commentAgent, "utf8"), "local reviewer");
     assert.equal(await fs.readFile(path.join(transactionFailureTarget, ".claude", "CLAUDE.md"), "utf8"), "old guidance\n");
     assert.equal(await fs.readFile(path.join(transactionFailureTarget, ".repo-pattern", ".repo-pattern.json"), "utf8"), transactionConfig);
     assert.equal(await fs.readFile(path.join(transactionFailureTarget, ".repo-pattern", ".repo-pattern.lock.json"), "utf8"), transactionLock);

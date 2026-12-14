@@ -132,7 +132,7 @@ test("a shadcn skill conflict prevents any legacy bundle replacement", async (t)
   assert.equal(await fs.readFile(path.join(shadcn, "SKILL.md"), "utf8"), "local skill\n");
   assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
   assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), before);
-  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+  assert.deepEqual(await fs.readdir(path.join(target, ".claude/rules")), ["comment-review.md"]);
 });
 
 test("CLI replaces edited managed legacy Next.js and retains its backup", async (t) => {
@@ -208,7 +208,7 @@ test("setup rolls back a failed upgrade after publishing a rule", async (t) => {
   } } }), /injected rule publish failure\nRollback: completed/);
   assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
   await assert.rejects(fs.access(path.join(target, ".claude/skills/shadcn")), { code: "ENOENT" });
-  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+  assert.deepEqual(await fs.readdir(path.join(target, ".claude/rules")), ["comment-review.md"]);
   assert.deepEqual(await Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8"))), prior);
 });
 
@@ -243,7 +243,7 @@ test("a gstack failure after bundle publication restores prior project patterns 
   } }), /gstack setup failed:.*Failed stage: checkout resolution.*Rollback: completed/s);
   assert.equal(bundleWasPublished, true);
   assert.equal(await fs.readFile(path.join(target, legacyDir, "KEEP"), "utf8"), "stale legacy file\n");
-  await assert.rejects(fs.access(path.join(target, ".claude/rules")), { code: "ENOENT" });
+  assert.deepEqual(await fs.readdir(path.join(target, ".claude/rules")), ["comment-review.md"]);
   assert.deepEqual(await Promise.all(metadata.map((file) => fs.readFile(path.join(target, file), "utf8"))), before);
 });
 
@@ -302,5 +302,6 @@ test("deselection removes unchanged destinations and reports modified destinatio
   await setup(target, [], { progressAdapter: { create: () => ({ complete: (result) => summaries.push(result.summary) }) } });
   assert.match(JSON.stringify(summaries), /preserve .claude\/skills\/shadcn/);
   assert.equal(await fs.readFile(path.join(target, ".claude/skills/shadcn/SKILL.md"), "utf8"), "user edit\n");
-  for (const dir of [legacyDir, ".claude/rules"]) await assert.rejects(fs.access(path.join(target, dir)), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(target, legacyDir)), { code: "ENOENT" });
+  assert.deepEqual(await fs.readdir(path.join(target, ".claude/rules")), ["comment-review.md"]);
 });
