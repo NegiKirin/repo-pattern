@@ -19,6 +19,14 @@ License: MIT
 
 repo-pattern does not vendor gstack. It reuses or copies a valid checkout, or shallow-clones one into the target's `.claude/skills/gstack/`; runtime state is stored in `.repo-pattern/gstack/`. It never runs upstream `gstack/setup` or modifies global gstack state.
 
+## pstack Comment Sicko
+
+repo-pattern bundles the upstream Claude Code agent, adapted for read-only comment review. It does not bundle the pstack plugin or the `/no-comments` skill.
+
+- Source: https://github.com/cursor/plugins/blob/67f6abcbeaa4b549c30f7fd7074424b3f747dcab/harness/pstack/claude-code/agents/comment-sicko.md
+- License: MIT, Copyright (c) 2026 Lauren Tan
+- The full notice is embedded in `.claude.example/agents/comment-sicko.md` and travels with the installed `.claude/agents/comment-sicko.md`.
+
 ## Karpathy-inspired guidelines
 
 repo-pattern includes Claude Code behavioral guidelines from `multica-ai/andrej-karpathy-skills` in `.claude/CLAUDE.md`.
