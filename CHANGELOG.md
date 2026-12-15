@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.7] - 2026-12-15
+
+### Changed
+
+- Adapt the upstream Comment Sicko agent for read-only review. It verifies why comments and lint suppressions exist before recommending removal and flags workarounds for root-cause fixes.
+
 ## [1.3.6] - 2026-12-14
 
 ### Added
