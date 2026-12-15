@@ -53,8 +53,8 @@ const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
 const next = "nextjs-pattern";
 const rust = "rust-web-service-pattern";
 const fixtureFiles = {
-  [rust]: ["SKILL.md", "references/architecture.md", "rules/rust-web-service/architecture.md"],
-  [next]: ["skills/nextjs-pattern/SKILL.md", "skills/nextjs-pattern/references/architecture.md", "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md", "skills/shadcn/SKILL.md", "skills/shadcn/rules/shadcn/forms.md"]
+  [rust]: ["SKILL.md", "references/architecture.md", "scripts/fixture.md", "template/README.md", "rules/rust-web-service/architecture.md"],
+  [next]: ["skills/nextjs-pattern/SKILL.md", "skills/nextjs-pattern/references/architecture.md", "skills/nextjs-pattern/scripts/fixture.md", "skills/nextjs-pattern/template/README.md", "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md", "skills/shadcn/SKILL.md", "skills/shadcn/rules/shadcn/forms.md"]
 };
 
 function fixtureGit(cwd, ...args) {
@@ -125,8 +125,126 @@ async function seedLegacy(target) {
   await fs.writeFile(path.join(target, legacyDir, "KEEP"), "stale legacy file\n");
 }
 
-const rustDestinations = [".claude/skills/rust-web-service-pattern/SKILL.md", ".claude/skills/rust-web-service-pattern/references/architecture.md", ".claude/rules/rust-web-service/architecture.md"];
-const nextDestinations = [".claude/skills/nextjs-pattern/SKILL.md", ".claude/skills/nextjs-pattern/references/architecture.md", ".claude/skills/shadcn/SKILL.md", ".claude/rules/nextjs-pattern/architecture.md", ".claude/rules/shadcn/forms.md"];
+const rustDir = ".claude/skills/rust-web-service-pattern";
+const rustDestinations = [`${rustDir}/SKILL.md`, `${rustDir}/references/architecture.md`, `${rustDir}/scripts/fixture.md`, `${rustDir}/template/README.md`, ".claude/rules/rust-web-service/architecture.md"];
+const nextDestinations = [".claude/skills/nextjs-pattern/SKILL.md", ".claude/skills/nextjs-pattern/references/architecture.md", ".claude/skills/nextjs-pattern/scripts/fixture.md", ".claude/skills/nextjs-pattern/template/README.md", ".claude/skills/shadcn/SKILL.md", ".claude/rules/nextjs-pattern/architecture.md", ".claude/rules/shadcn/forms.md"];
+
+test("setup repairs an unchanged older Next.js bundle and retains the complete result", async (t) => {
+  const target = await fixtureTarget(t);
+  const root = path.dirname(target);
+  const upstream = path.join(root, next);
+  const log = path.join(root, "skill-git.log");
+  const template = "skills/nextjs-pattern/template/README.md";
+  fixtureGit(upstream, "checkout", "main");
+  fixtureGit(upstream, "rm", template);
+  fixtureGit(upstream, "commit", "-m", "older Next.js without template");
+  await setup(target, []);
+  const skill = OPTIONAL_SKILLS.find(({ value }) => value === next);
+  const [{ requiredDirs, ...oldResource }, ...siblings] = skill.bundle;
+  const oldSkill = { ...skill, bundle: [oldResource, ...siblings] };
+  await applyOptionalSkills({ target, skills: [next], skillDefinitions: [oldSkill], silent: true });
+  const read = (file) => fs.readFile(path.join(target, file), "utf8");
+  const before = await Promise.all([configPath, lockPath].map(read));
+  await assert.rejects(setup(target, [next]), /source requires directory template/);
+  assert.deepEqual(await Promise.all([configPath, lockPath].map(read)), before);
+  await assert.rejects(fs.access(path.join(target, legacyDir, "template")), { code: "ENOENT" });
+
+  await fs.mkdir(path.dirname(path.join(upstream, template)), { recursive: true });
+  const extra = "skills/nextjs-pattern/extra.md";
+  for (const file of [...fixtureFiles[next], extra]) await fs.writeFile(path.join(upstream, file), "new Next.js revision\n");
+  fixtureGit(upstream, "add", ".");
+  fixtureGit(upstream, "commit", "-m", "complete Next.js bundle");
+  const revision = fixtureGit(upstream, "rev-parse", "HEAD");
+  const repairLog = await fs.readFile(log, "utf8");
+  await setup(target, [next]);
+  for (const file of [...nextDestinations, `${legacyDir}/extra.md`]) assert.equal(await read(file), "new Next.js revision\n");
+  assert.equal(JSON.parse(await read(configPath)).optionalSkills[0].revision, revision);
+  assert.equal(JSON.parse(await read(lockPath)).optionalSkills.appliedSkills[0].revision, revision);
+  await setup(target, [next]);
+  assert.equal(await fs.readFile(log, "utf8"), `${repairLog}clone ${next}\n`);
+});
+
+async function seedOldRust(target) {
+  await setup(target, []);
+  const skill = OPTIONAL_SKILLS.find(({ value }) => value === rust);
+  const [resource, rules] = skill.bundle;
+  const { requiredDirs, ...oldResource } = resource;
+  const oldSkill = { ...skill, bundle: [{ ...oldResource, include: ["SKILL.md", "references"] }, rules] };
+  await applyOptionalSkills({ target, skills: [rust], skillDefinitions: [oldSkill], silent: true });
+}
+
+test("setup repairs an unchanged older Rust bundle from one new revision", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedOldRust(target);
+  const root = path.dirname(target);
+  const upstream = path.join(root, rust);
+  const log = path.join(root, "skill-git.log");
+  const metadata = () => Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8")));
+  const before = await metadata();
+  const initialLog = await fs.readFile(log, "utf8");
+  await assert.rejects(fs.access(path.join(target, rustDir, "scripts")), { code: "ENOENT" });
+  const preview = spawnSync(process.execPath, [path.join(sourceRoot, "bin/repo-pattern.mjs"), "setup", "--target", target, "--setup-pipeline", "none", "--with-skill", rust, "--dry-run", "--yes"], { encoding: "utf8" });
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.ok(preview.stdout.includes(`replace ${rustDir}`));
+  assert.ok(preview.stdout.includes("replace .claude/rules/rust-web-service"));
+  await assert.rejects(fs.access(path.join(target, rustDir, "scripts")), { code: "ENOENT" });
+  assert.deepEqual(await metadata(), before);
+  assert.equal(await fs.readFile(log, "utf8"), initialLog);
+
+  fixtureGit(upstream, "checkout", "main");
+  for (const file of fixtureFiles[rust]) await fs.writeFile(path.join(upstream, file), "repaired revision\n");
+  fixtureGit(upstream, "commit", "-am", "update Rust bundle");
+  const revision = fixtureGit(upstream, "rev-parse", "HEAD");
+  fixtureGit(upstream, "checkout", "other");
+  await setup(target, [rust]);
+  for (const file of rustDestinations) assert.equal(await fs.readFile(path.join(target, file), "utf8"), "repaired revision\n");
+  const [config, lock] = (await metadata()).map(JSON.parse);
+  assert.equal(config.optionalSkills[0].revision, revision);
+  assert.equal(lock.optionalSkills.appliedSkills[0].revision, revision);
+  assert.equal(await fs.readFile(log, "utf8"), `${initialLog}clone ${rust}\n`);
+  await setup(target, [rust]);
+  assert.equal(await fs.readFile(log, "utf8"), `${initialLog}clone ${rust}\n`);
+});
+
+test("setup preserves an edited older Rust bundle without fetching", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedOldRust(target);
+  const log = path.join(path.dirname(target), "skill-git.log");
+  const before = await fs.readFile(log, "utf8");
+  const skill = path.join(target, rustDir, "SKILL.md");
+  await fs.writeFile(skill, "local edit\n");
+  await assert.rejects(setup(target, [rust]), /modified or unmanaged/);
+  assert.equal(await fs.readFile(skill, "utf8"), "local edit\n");
+  assert.equal(await fs.readFile(log, "utf8"), before);
+});
+
+test("setup preserves the old Rust bundle if upstream lacks a required directory", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedOldRust(target);
+  const upstream = path.join(path.dirname(target), rust);
+  fixtureGit(upstream, "checkout", "main");
+  fixtureGit(upstream, "rm", "template/README.md");
+  fixtureGit(upstream, "commit", "-m", "remove template directory");
+  const read = (file) => fs.readFile(path.join(target, file), "utf8");
+  const before = await Promise.all([configPath, lockPath, rustDestinations[0]].map(read));
+  await assert.rejects(setup(target, [rust]), /source requires directory template/);
+  assert.deepEqual(await Promise.all([configPath, lockPath, rustDestinations[0]].map(read)), before);
+  await assert.rejects(fs.access(path.join(target, rustDir, "scripts")), { code: "ENOENT" });
+});
+
+test("failed Rust repair restores the old bundle and metadata", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedOldRust(target);
+  const metadata = () => Promise.all([configPath, lockPath].map((file) => fs.readFile(path.join(target, file), "utf8")));
+  const before = await metadata();
+  await assert.rejects(setup(target, [rust], { testHooks: { async onBundleWrite(destination) {
+    if (!destination.startsWith(".claude/rules/")) return;
+    await fs.access(path.join(target, rustDir, "scripts", "fixture.md"));
+    throw new Error("injected Rust repair failure");
+  } } }), /injected Rust repair failure\nRollback: completed/);
+  assert.deepEqual(await metadata(), before);
+  assert.deepEqual((await fs.readdir(path.join(target, rustDir))).sort(), ["SKILL.md", "references"]);
+});
 
 for (const [label, selections, files] of [["Rust", [rust], rustDestinations], ["Next.js", [next], nextDestinations], ["both patterns", [rust, next], [...rustDestinations, ...nextDestinations]]]) {
   test(`setup installs ${label} under pipeline none and recognizes its managed inventory`, async (t) => {

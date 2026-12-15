@@ -16,6 +16,13 @@ async function statIfPresent(file) {
   }
 }
 
+async function missingRequiredDirectory(root, requiredDirs = []) {
+  for (const directory of requiredDirs) {
+    if (!(await statIfPresent(path.join(root, directory)))?.isDirectory()) return directory;
+  }
+  return null;
+}
+
 export function isLegacyNextSkill(entry, skill) {
   return skill?.value === "nextjs-pattern" && entry?.name === skill.value && entry.source === skill.source &&
     entry.revision === LEGACY_NEXT_REVISION && Array.isArray(entry.installedDirs) &&
@@ -78,7 +85,8 @@ export async function planPatternBundles({ target, definitions, selected, previo
       if (wanted && !matches && !(legacy && stat.isDirectory())) {
         throw new Error(`Project pattern conflict: ${destination} is modified or unmanaged; preserved ${skill.value} destinations`);
       }
-      actions.push({ ...resource, action: wanted ? (legacy ? "replace" : "retain") : (matches ? "remove" : "preserve"), digest: matches ? recorded : null });
+      const incomplete = wanted && matches && await missingRequiredDirectory(path.join(target, destination), resource.requiredDirs);
+      actions.push({ ...resource, action: wanted ? (legacy || incomplete ? "replace" : "retain") : (matches ? "remove" : "preserve"), digest: matches ? recorded : null });
     }
     const replacing = wanted && actions.some(({ action }) => action === "install" || action === "replace");
     const plannedActions = replacing ? actions.map((entry) => entry.action === "retain" ? { ...entry, action: "replace" } : entry) : actions;
@@ -97,9 +105,14 @@ export async function publishPatternBundle(target, bundle, cacheDir, { dryRun, p
   try {
     for (const [index, resource] of writes.entries()) {
       const staged = path.join(stage, String(index));
+      const sourceRoot = resource.include ? cacheDir : path.join(cacheDir, resource.source);
+      const missing = await missingRequiredDirectory(sourceRoot, resource.requiredDirs);
+      if (missing) throw new Error(`Project pattern source requires directory ${missing}: ${resource.destination}`);
       if (resource.include) {
-        for (const entry of resource.include) await copyBundleSource(path.join(cacheDir, entry), path.join(staged, entry));
-      } else await copyBundleSource(path.join(cacheDir, resource.source), staged);
+        for (const entry of [...resource.include, ...(resource.requiredDirs ?? [])]) {
+          await copyBundleSource(path.join(cacheDir, entry), path.join(staged, entry));
+        }
+      } else await copyBundleSource(sourceRoot, staged);
       if (resource.destination.startsWith(".claude/skills/") && !(await statIfPresent(path.join(staged, "SKILL.md")))?.isFile()) {
         throw new Error(`Project pattern source has no root SKILL.md: ${resource.destination}`);
       }
