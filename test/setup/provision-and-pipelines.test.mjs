@@ -262,7 +262,7 @@ try {
       setupPipeline: "none",
       optionalSkills: ["document-specialist"]
     }),
-    /fetch|origin|remote|repository/i
+    /Optional skill conflict:.*unmanaged/i
   );
   assert.equal(await fs.readFile(path.join(skillRoot, "SKILL.md"), "utf8"), "existing optional skill");
   await fs.access(path.join(cacheRoot, ".git"));

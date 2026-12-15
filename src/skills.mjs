@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { appendGitignoreLine, backupPaths, copyRecursiveWithProgress, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readRepoConfig, readRepoLock, removePath, repoConfigPath, repoLockPath, scanCopyTree, writeJson, writePrivateJson } from "./shared/fs-utils.mjs";
+import { appendGitignoreLine, assertCopyDestinationIsNotSymlink, backupPaths, copyRecursiveWithProgress, ensureDir, ensureRepoPatternGitignore, exists, isTracked, readRepoConfig, readRepoLock, removePath, repoConfigPath, repoLockPath, scanCopyTree, writeJson, writePrivateJson } from "./shared/fs-utils.mjs";
 import { runGitWithProgress } from "./shared/git-progress.mjs";
-import { isLegacyNextSkill, planPatternBundles, publishPatternBundle } from "./project-pattern-bundles.mjs";
+import { isLegacyNextSkill, matchesSkillRevision, planPatternBundles, publishPatternBundle } from "./project-pattern-bundles.mjs";
 
 
 export const OPTIONAL_SKILL_GROUPS = [
@@ -38,7 +38,7 @@ export const OPTIONAL_SKILLS = [
     label: "document-specialist",
     description: "documentation specialist skill (license not declared; user opt-in only)",
     source: "https://github.com/SpillwaveSolutions/document-specialist-skill.git",
-    revision: "4d50d302b9f40e8eafec72d78a86676cdd9511ac",
+    branch: "main",
     license: "NOASSERTION",
     installedDirs: ["document-specialist-skill"],
     destName: "document-specialist-skill"
@@ -73,7 +73,7 @@ export const OPTIONAL_SKILLS = [
     label: "huashu-design",
     description: "multimedia design skill (MIT; may require Node, Playwright, Python, ffmpeg)",
     source: "https://github.com/alchaincyf/huashu-design.git",
-    revision: "0e7ec8aca0058184c1a9e06e57697e84f68a3f0f",
+    branch: "master",
     license: "MIT",
     installedDirs: ["huashu-design"],
     includePaths: ["SKILL.md", "assets", "references", "scripts", "demos", "package.json", "package-lock.json", "README.md", "README.en.md", "LICENSE"],
@@ -85,7 +85,7 @@ export const OPTIONAL_SKILLS = [
     label: "nextjs-pattern",
     description: "Next.js and shadcn skills and project rules (MIT)",
     source: "https://github.com/NegiKirin/nextjs-pattern.git",
-    revision: "c66683aee5eea41ae999401dd99c9a77c53678e5",
+    branch: "main",
     license: "MIT",
     installedDirs: ["nextjs-pattern", "shadcn"],
     bundle: [
@@ -100,7 +100,7 @@ export const OPTIONAL_SKILLS = [
     label: "rust-web-service-pattern",
     description: "Rust web service skill and project rules (MIT)",
     source: "https://github.com/NegiKirin/rust-web-service-pattern.git",
-    revision: "db49abab51c8642e143668f4d6760a21b7262fce",
+    branch: "main",
     license: "MIT",
     installedDirs: ["rust-web-service-pattern"],
     bundle: [
@@ -113,7 +113,7 @@ export const OPTIONAL_SKILLS = [
     label: "fastapi-pattern",
     description: "FastAPI project pattern skill (MIT)",
     source: "https://github.com/NegiKirin/fastapi-pattern.git",
-    revision: "3abf484af46765c01a476b2ef61bb211b2b5bab8",
+    branch: "main",
     license: "MIT",
     installedDirs: ["fastapi-pattern"],
     destName: "fastapi-pattern"
@@ -123,7 +123,7 @@ export const OPTIONAL_SKILLS = [
     label: "herdr",
     description: "Herdr terminal multiplexer control skill (AGPL-3.0-or-later; user opt-in only)",
     source: "https://github.com/ogulcancelik/herdr.git",
-    revision: "9450b168c727e9e4cbee95e6edf4f11cfe6f2154",
+    branch: "master",
     license: "AGPL-3.0-or-later",
     installedDirs: ["herdr"],
     includePaths: ["SKILL.md"],
@@ -148,7 +148,7 @@ export function expectedOptionalSkillDirs(optionalSkills = []) {
   return [...new Set(optionalSkills.flatMap((entry) => {
     const skill = knownSkill(entry?.name);
     if (isLegacyNextSkill(entry, skill)) return ["nextjs-pattern"];
-    if (!skill || skill.source !== entry?.source || skill.revision !== entry?.revision || skill.plugin) return [];
+    if (!skill || skill.plugin || !matchesSkillRevision(skill, entry)) return [];
     return skill.installedDirs;
   }))].sort();
 }
@@ -206,9 +206,9 @@ function gitOutput(args, cwd) {
   return execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
 }
 
-function verifyRevision(cacheDir, skill) {
+function verifyRevision(cacheDir, skill, revision) {
   const actual = gitOutput(["rev-parse", "HEAD"], cacheDir);
-  if (actual !== skill.revision) throw new Error(`${skill.value} cache revision mismatch: expected ${skill.revision}, got ${actual}`);
+  if (actual !== revision) throw new Error(`${skill.value} cache revision mismatch: expected ${revision}, got ${actual}`);
 }
 
 async function rejectSymlinks(root) {
@@ -225,50 +225,42 @@ async function rejectSymlinks(root) {
 async function syncSkillCache(target, skill, { dryRun = false, progress = null, silent = false, output = null } = {}) {
   const cacheRoot = path.join(target, ".repo-pattern", "cache", "skills");
   const cacheDir = path.join(cacheRoot, skill.value);
-  const cloneArgs = ["clone", "--progress", ...(skill.partialClone ? ["--filter=blob:none"] : []), skill.source, cacheDir];
+  const cloneArgs = ["clone", "--progress", ...(skill.branch ? ["--single-branch", "--branch", skill.branch] : []), ...(skill.partialClone ? ["--filter=blob:none"] : []), skill.source, cacheDir];
+  const gitDir = path.join(cacheDir, ".git");
+  await assertCopyDestinationIsNotSymlink(gitDir);
+  const cached = await fs.lstat(gitDir).then((stat) => {
+    if (!stat.isDirectory()) throw new Error(`Optional skill cache is not a standard Git checkout: ${cacheDir}`);
+    return true;
+  }).catch((error) => {
+    if (error.code !== "ENOENT") throw error;
+    return false;
+  });
+  const fetchArgs = ["fetch", "--progress", ...(skill.branch ? [skill.source, `refs/heads/${skill.branch}`] : ["origin", skill.revision])];
   const operation = progress?.beginOperation?.({ id: `skill-git-${skill.value}`, label: `Syncing ${skill.value}`, totalUnits: 100, weight: 2 });
 
-  if (exists(path.join(cacheDir, ".git"))) {
-    if (!dryRun) {
-      try {
-        await runGitWithProgress(["fetch", "--progress", "origin", skill.revision], {
-          cwd: cacheDir,
-          onProgress: ({ percent, detail }) => operation?.update({ completedUnits: percent, totalUnits: 100, detail })
-        });
-        await runGitWithProgress(["checkout", "--quiet", skill.revision], { cwd: cacheDir });
-        verifyRevision(cacheDir, skill);
-        operation?.complete({ detail: "completed" });
-      } catch (error) {
-        operation?.fail({ detail: "failed" });
-        throw error;
-      }
-    } else operation?.complete({ detail: "preview" });
-    return cacheDir;
-  }
-
   if (dryRun) {
-    if (!silent) {
-      output?.log?.(`[dry-run] git ${cloneArgs.join(" ")}`);
-      output?.log?.(`[dry-run] git -C ${cacheDir} checkout ${skill.revision}`);
-    }
+    if (!silent) output?.log?.(`[dry-run] git ${cached ? `-C ${cacheDir} ${fetchArgs.join(" ")}` : cloneArgs.join(" ")}`);
     operation?.complete({ detail: "preview" });
-    return cacheDir;
+    return { cacheDir };
   }
 
   await ensureDir(cacheRoot);
   try {
-    await runGitWithProgress(cloneArgs, {
-      cwd: target,
+    await runGitWithProgress(cached ? fetchArgs : cloneArgs, {
+      cwd: cached ? cacheDir : target,
       onProgress: ({ percent, detail }) => operation?.update({ completedUnits: percent, totalUnits: 100, detail })
     });
-    await runGitWithProgress(["checkout", "--quiet", skill.revision], { cwd: cacheDir });
-    verifyRevision(cacheDir, skill);
+    const revision = skill.branch
+      ? gitOutput(["rev-parse", "--verify", cached ? "FETCH_HEAD^{commit}" : `refs/remotes/origin/${skill.branch}^{commit}`], cacheDir)
+      : skill.revision;
+    await runGitWithProgress(["checkout", "--quiet", "--detach", revision], { cwd: cacheDir });
+    verifyRevision(cacheDir, skill, revision);
     operation?.complete({ detail: "completed" });
+    return { cacheDir, revision };
   } catch (error) {
     operation?.fail({ detail: "failed" });
     throw error;
   }
-  return cacheDir;
 }
 
 async function copySkill(skill, cacheDir, destRoot, { dryRun = false, progress = null, silent = false, output = null } = {}) {
@@ -354,6 +346,30 @@ async function copySkill(skill, cacheDir, destRoot, { dryRun = false, progress =
   return installedDirs;
 }
 
+async function planStandaloneSkills(target, definitions, desired, previousSkills, lockedSkills) {
+  const plan = [];
+  for (const skill of definitions.filter((entry) => !entry.plugin && !entry.bundle)) {
+    const wanted = desired.includes(skill);
+    const previous = previousSkills.find((entry) => matchesSkillRevision(skill, entry));
+    if (!wanted && !previous) continue;
+    const destination = skill.destName && path.join(target, ".claude", "skills", skill.destName);
+    const ownsDestination = destination && lockedSkills.some((entry) => matchesSkillRevision(skill, entry) &&
+      previous?.revision === entry.revision && [previous, entry].every(({ installedDirs }) =>
+        installedDirs?.length === 1 && installedDirs[0] === skill.destName));
+    const stat = destination && await fs.lstat(destination).catch((error) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    });
+    if (wanted && stat && (!ownsDestination || !stat.isDirectory())) {
+      throw new Error(`Optional skill conflict: ${destination} is unmanaged or not a directory`);
+    }
+    if (wanted || (ownsDestination && stat?.isDirectory())) {
+      plan.push({ skill, destination, previous, action: wanted ? (stat ? "retain" : "install") : "remove" });
+    }
+  }
+  return plan;
+}
+
 export async function applyOptionalSkills({
   target,
   skills = [],
@@ -384,7 +400,14 @@ export async function applyOptionalSkills({
   const localSkills = desired.filter((skill) => !skill.plugin);
   const shouldSyncLocalSkills = reconcile || chosen.some((skill) => !skill.plugin);
   const destRoot = path.join(target, ".claude", "skills");
-  const patterns = bundlePlan ?? await planPatternBundles({ target, definitions: skillDefinitions, selected: desired.map(({ value }) => value), previousSkills, lockedSkills: (await readRepoLock(target, {})).optionalSkills?.appliedSkills || [] });
+  const lock = await readRepoLock(target, {});
+  const lockedSkills = lock.optionalSkills?.appliedSkills || [];
+  const patterns = bundlePlan ?? await planPatternBundles({ target, definitions: skillDefinitions, selected: desired.map(({ value }) => value), previousSkills, lockedSkills });
+  if (shouldSyncLocalSkills) {
+    await assertCopyDestinationIsNotSymlink(destRoot);
+    await assertCopyDestinationIsNotSymlink(path.join(target, ".repo-pattern", "cache"));
+  }
+  const standalone = shouldSyncLocalSkills ? await planStandaloneSkills(target, skillDefinitions, desired, previousSkills, lockedSkills) : [];
   if (dryRun && !silent && !bundlePlan) {
     for (const { actions } of patterns) {
       for (const { action, destination } of actions) output?.log?.(`[dry-run] ${action === "install" ? "copy project pattern to" : action} ${destination}`);
@@ -402,20 +425,22 @@ export async function applyOptionalSkills({
       progressWeight: 1,
       silent
     });
-    const previousLocalSkills = previousSkills.filter((entry) => {
-      const skill = knownSkill(entry.name);
-      return skill && !skill.plugin && !skill.bundle;
-    });
-    for (const skill of previousLocalSkills) {
-      for (const dir of skill.installedDirs || []) await removePath(path.join(destRoot, dir), { dryRun, silent });
+    for (const { action, destination } of standalone) {
+      if (action === "remove") await removePath(destination, { dryRun, silent });
     }
     if (localSkills.length > 0) {
       await ensureDir(destRoot, { dryRun, silent });
       await ensureRepoPatternGitignore(target, { dryRun, silent });
-      for (const skill of localSkills.filter((entry) => !entry.bundle)) {
-        const cacheDir = await syncSkillCache(target, skill, { dryRun, progress, silent, output });
+      for (const { skill, previous, action } of standalone) {
+        if (action === "remove") continue;
+        if (action === "retain") {
+          appliedSkills.push(previous);
+          for (const kind of ["git", "copy"]) progress?.beginOperation?.({ id: `skill-${kind}-${skill.value}` })?.complete({ detail: "retained" });
+          continue;
+        }
+        const { cacheDir, revision } = await syncSkillCache(target, skill, { dryRun, progress, silent, output });
         const installedDirs = await copySkill(skill, cacheDir, destRoot, { dryRun, progress, silent, output });
-        appliedSkills.push({ name: skill.value, source: skill.source, revision: skill.revision, license: skill.license, installedDirs });
+        appliedSkills.push({ name: skill.value, source: skill.source, revision, license: skill.license, installedDirs });
       }
     } else if (!dryRun) {
       try {
@@ -427,9 +452,12 @@ export async function applyOptionalSkills({
     for (const bundle of patterns) {
       const { skill, wanted, actions } = bundle;
       const needsCopy = actions.some(({ action }) => action === "install" || action === "replace");
-      const cacheDir = needsCopy ? await syncSkillCache(target, skill, { dryRun, progress, silent, output }) : null;
-      const fingerprints = await publishPatternBundle(target, bundle, cacheDir, { dryRun, progress, testHook: onBundleWrite });
-      if (wanted) appliedSkills.push({ name: skill.value, source: skill.source, revision: skill.revision, license: skill.license, installedDirs: skill.installedDirs, fingerprints });
+      const checkout = needsCopy ? await syncSkillCache(target, skill, { dryRun, progress, silent, output }) : null;
+      const fingerprints = await publishPatternBundle(target, bundle, checkout?.cacheDir, { dryRun, progress, testHook: onBundleWrite });
+      if (wanted && !needsCopy) {
+        for (const kind of ["git", "copy"]) progress?.beginOperation?.({ id: `skill-${kind}-${skill.value}`, weight: 2 })?.complete({ detail: "retained" });
+      }
+      if (wanted) appliedSkills.push({ name: skill.value, source: skill.source, revision: needsCopy ? checkout.revision : bundle.revision, license: skill.license, installedDirs: skill.installedDirs, fingerprints });
     }
     const repoPatternDir = path.join(target, ".repo-pattern");
     if (dryRun) {
@@ -457,7 +485,6 @@ export async function applyOptionalSkills({
 
   await ensureRepoPatternGitignore(target, { dryRun, silent });
   const lockPath = repoLockPath(target);
-  const lock = await readRepoLock(target, {});
   lock.optionalSkills = { appliedSkills, appliedAt: new Date().toISOString() };
   await writeJson(lockPath, lock, { dryRun, silent });
 

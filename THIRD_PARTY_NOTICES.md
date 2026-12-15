@@ -83,7 +83,7 @@ Optional skills are not bundled with repo-pattern. When explicitly selected by t
 - License: AGPL-3.0-or-later or commercial
 - Copyright (c) 2025 Ogulcan Celik and contributors
 
-The optional skill retains its existing AGPL-3.0-or-later revision. Separately,
+Setup takes the optional skill from upstream `master` on install or replacement and records the installed commit. Separately,
 repo-pattern vendors the unmodified Claude integration script (version 9) from
 revision `c5051933f812a07e8014cd11dde2e2caac3af84c`, whose upstream license is
 Apache-2.0:

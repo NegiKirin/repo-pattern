@@ -20,6 +20,17 @@ test("Project patterns offer Rust and Next.js without a separate shadcn choice",
   assert.equal(options.some(({ value }) => value === "shadcn"), false);
 });
 
+test("locally downloaded optional skills track their upstream branches", () => {
+  assert.deepEqual(Object.fromEntries(OPTIONAL_SKILLS.filter(({ plugin }) => !plugin).map(({ value, branch }) => [value, branch])), {
+    "document-specialist": "main",
+    "huashu-design": "master",
+    "nextjs-pattern": "main",
+    "rust-web-service-pattern": "main",
+    "fastapi-pattern": "main",
+    herdr: "master"
+  });
+});
+
 test("project pattern bundles declare exactly the six required destinations", () => {
   const destinations = (value) => OPTIONAL_SKILLS.find((skill) => skill.value === value)?.bundle?.map(({ destination }) => destination);
   assert.deepEqual(destinations("rust-web-service-pattern"), [".claude/skills/rust-web-service-pattern", ".claude/rules/rust-web-service"]);
@@ -46,6 +57,12 @@ const fixtureFiles = {
   [next]: ["skills/nextjs-pattern/SKILL.md", "skills/nextjs-pattern/references/architecture.md", "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md", "skills/shadcn/SKILL.md", "skills/shadcn/rules/shadcn/forms.md"]
 };
 
+function fixtureGit(cwd, ...args) {
+  const result = spawnSync("git", ["-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", ...args], { cwd, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout.trim();
+}
+
 async function fixtureTarget(t) {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-patterns-"));
   const target = path.join(root, "project");
@@ -58,26 +75,30 @@ async function fixtureTarget(t) {
   await fs.mkdir(target);
   await fs.mkdir(bin);
   for (const [name, files] of Object.entries(fixtureFiles)) {
-    for (const file of [...files, ".git/fixture"]) {
-      const full = path.join(root, name, file);
+    const upstream = path.join(root, name);
+    for (const file of files) {
+      const full = path.join(upstream, file);
       await fs.mkdir(path.dirname(full), { recursive: true });
       await fs.writeFile(full, `${file}\n`);
     }
+    fixtureGit(upstream, "init", "-b", "main");
+    fixtureGit(upstream, "add", ".");
+    fixtureGit(upstream, "commit", "-m", "initial skill");
+    fixtureGit(upstream, "checkout", "-b", "other");
   }
-  const pins = { [next]: "c66683aee5eea41ae999401dd99c9a77c53678e5", [rust]: "db49abab51c8642e143668f4d6760a21b7262fce" };
   await fs.writeFile(path.join(bin, "git"), `#!${process.execPath}
 const fs = require('node:fs');
 const path = require('node:path');
 const args = process.argv.slice(2);
-const pins = ${JSON.stringify(pins)};
-const name = path.basename(process.cwd());
-if (pins[name] && args[0] === 'checkout') process.exit(args.at(-1) === pins[name] ? 0 : 1);
-if (pins[name] && args[0] === 'rev-parse' && args.at(-1) === 'HEAD') { console.log(pins[name]); process.exit(0); }
-if (args[0] === 'clone' && !args.includes('https://github.com/abhigyanpatwari/GitNexus.git')) {
-  const key = Object.keys(pins).find((id) => args.includes('https://github.com/NegiKirin/' + id + '.git'));
-  if (!key) process.exit(97);
-  fs.cpSync(path.join(${JSON.stringify(root)}, key), args.at(-1), { recursive: true });
-  process.exit(0);
+const root = ${JSON.stringify(root)};
+const names = ${JSON.stringify(Object.keys(fixtureFiles))};
+if (['clone', 'fetch'].includes(args[0])) {
+  const index = args.findIndex((arg) => names.some((name) => arg === 'https://github.com/NegiKirin/' + name + '.git'));
+  if (index !== -1) {
+    const name = path.basename(args[index], '.git');
+    fs.appendFileSync(path.join(root, 'skill-git.log'), args[0] + ' ' + name + '\\n');
+    args[index] = path.join(root, name);
+  }
 }
 process.exit(require('node:child_process').spawnSync('git', args, { env: { ...process.env, PATH: ${JSON.stringify(originalPath)} }, stdio: 'inherit' }).status ?? 1);
 `, { mode: 0o755 });
@@ -120,6 +141,42 @@ for (const [label, selections, files] of [["Rust", [rust], rustDestinations], ["
     assert.equal(lock.optionalSkills.appliedSkills.flatMap(({ fingerprints }) => Object.keys(fingerprints)).length, selections.length === 2 ? 6 : selections[0] === rust ? 2 : 4);
   });
 }
+
+test("setup fetches the configured branch only to install or replace an incomplete bundle", async (t) => {
+  const target = await fixtureTarget(t);
+  const root = path.dirname(target);
+  const upstream = path.join(root, rust);
+  const log = path.join(root, "skill-git.log");
+  const installedRevision = async () => JSON.parse(await fs.readFile(path.join(target, lockPath), "utf8")).optionalSkills.appliedSkills[0].revision;
+  const first = fixtureGit(upstream, "rev-parse", "main");
+  await setup(target, [rust]);
+  assert.equal(await installedRevision(), first);
+
+  fixtureGit(upstream, "checkout", "main");
+  for (const file of fixtureFiles[rust]) await fs.writeFile(path.join(upstream, file), "new revision\n");
+  fixtureGit(upstream, "commit", "-am", "update main");
+  const second = fixtureGit(upstream, "rev-parse", "main");
+  fixtureGit(upstream, "checkout", "other");
+  await setup(target, [rust]);
+  assert.equal(await installedRevision(), first);
+  assert.equal(await fs.readFile(log, "utf8"), `clone ${rust}\n`);
+
+  await fs.rm(path.join(target, ".claude/rules/rust-web-service"), { recursive: true });
+  await setup(target, [rust]);
+  assert.equal(await installedRevision(), second);
+  for (const file of rustDestinations) assert.equal(await fs.readFile(path.join(target, file), "utf8"), "new revision\n");
+  assert.equal(await fs.readFile(log, "utf8"), `clone ${rust}\nclone ${rust}\n`);
+
+  const cache = path.join(target, ".repo-pattern/cache/skills", rust);
+  await fs.mkdir(path.dirname(cache), { recursive: true });
+  fixtureGit(root, "clone", "--branch", "main", upstream, cache);
+  fixtureGit(upstream, "branch", "-D", "main");
+  await fs.rm(path.join(target, ".claude/rules/rust-web-service"), { recursive: true });
+  const before = await fs.readFile(path.join(target, lockPath), "utf8");
+  await assert.rejects(setup(target, [rust]), /fetch|remote ref/i);
+  assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), before);
+  assert.equal(await fs.readFile(path.join(target, rustDestinations[0]), "utf8"), "new revision\n");
+});
 
 test("a shadcn skill conflict prevents any legacy bundle replacement", async (t) => {
   const target = await fixtureTarget(t);
