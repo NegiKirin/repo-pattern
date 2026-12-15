@@ -89,7 +89,11 @@ export const OPTIONAL_SKILLS = [
     license: "MIT",
     installedDirs: ["nextjs-pattern", "shadcn"],
     bundle: [
-      { source: "skills/nextjs-pattern", destination: ".claude/skills/nextjs-pattern" },
+      {
+        source: "skills/nextjs-pattern",
+        requiredDirs: ["references", "scripts", "template"],
+        destination: ".claude/skills/nextjs-pattern"
+      },
       { source: "skills/shadcn", destination: ".claude/skills/shadcn" },
       { source: "skills/nextjs-pattern/rules/nextjs-pattern", destination: ".claude/rules/nextjs-pattern" },
       { source: "skills/shadcn/rules/shadcn", destination: ".claude/rules/shadcn" }

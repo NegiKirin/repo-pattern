@@ -129,6 +129,41 @@ const rustDir = ".claude/skills/rust-web-service-pattern";
 const rustDestinations = [`${rustDir}/SKILL.md`, `${rustDir}/references/architecture.md`, `${rustDir}/scripts/fixture.md`, `${rustDir}/template/README.md`, ".claude/rules/rust-web-service/architecture.md"];
 const nextDestinations = [".claude/skills/nextjs-pattern/SKILL.md", ".claude/skills/nextjs-pattern/references/architecture.md", ".claude/skills/nextjs-pattern/scripts/fixture.md", ".claude/skills/nextjs-pattern/template/README.md", ".claude/skills/shadcn/SKILL.md", ".claude/rules/nextjs-pattern/architecture.md", ".claude/rules/shadcn/forms.md"];
 
+test("setup repairs an unchanged older Next.js bundle and retains the complete result", async (t) => {
+  const target = await fixtureTarget(t);
+  const root = path.dirname(target);
+  const upstream = path.join(root, next);
+  const log = path.join(root, "skill-git.log");
+  const template = "skills/nextjs-pattern/template/README.md";
+  fixtureGit(upstream, "checkout", "main");
+  fixtureGit(upstream, "rm", template);
+  fixtureGit(upstream, "commit", "-m", "older Next.js without template");
+  await setup(target, []);
+  const skill = OPTIONAL_SKILLS.find(({ value }) => value === next);
+  const [{ requiredDirs, ...oldResource }, ...siblings] = skill.bundle;
+  const oldSkill = { ...skill, bundle: [oldResource, ...siblings] };
+  await applyOptionalSkills({ target, skills: [next], skillDefinitions: [oldSkill], silent: true });
+  const read = (file) => fs.readFile(path.join(target, file), "utf8");
+  const before = await Promise.all([configPath, lockPath].map(read));
+  await assert.rejects(setup(target, [next]), /source requires directory template/);
+  assert.deepEqual(await Promise.all([configPath, lockPath].map(read)), before);
+  await assert.rejects(fs.access(path.join(target, legacyDir, "template")), { code: "ENOENT" });
+
+  await fs.mkdir(path.dirname(path.join(upstream, template)), { recursive: true });
+  const extra = "skills/nextjs-pattern/extra.md";
+  for (const file of [...fixtureFiles[next], extra]) await fs.writeFile(path.join(upstream, file), "new Next.js revision\n");
+  fixtureGit(upstream, "add", ".");
+  fixtureGit(upstream, "commit", "-m", "complete Next.js bundle");
+  const revision = fixtureGit(upstream, "rev-parse", "HEAD");
+  const repairLog = await fs.readFile(log, "utf8");
+  await setup(target, [next]);
+  for (const file of [...nextDestinations, `${legacyDir}/extra.md`]) assert.equal(await read(file), "new Next.js revision\n");
+  assert.equal(JSON.parse(await read(configPath)).optionalSkills[0].revision, revision);
+  assert.equal(JSON.parse(await read(lockPath)).optionalSkills.appliedSkills[0].revision, revision);
+  await setup(target, [next]);
+  assert.equal(await fs.readFile(log, "utf8"), `${repairLog}clone ${next}\n`);
+});
+
 async function seedOldRust(target) {
   await setup(target, []);
   const skill = OPTIONAL_SKILLS.find(({ value }) => value === rust);

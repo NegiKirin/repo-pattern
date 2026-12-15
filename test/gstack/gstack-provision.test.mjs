@@ -35,6 +35,12 @@ async function installOptionalSkillGitShim(root) {
         await fs.mkdir(rules, { recursive: true });
         await fs.writeFile(path.join(skillRoot, "SKILL.md"), `Fixture ${skill}\n`);
         await fs.writeFile(path.join(rules, "rules.md"), `Rules for ${skill}\n`);
+        if (skill === "nextjs-pattern") {
+          for (const directory of ["references", "scripts", "template"]) {
+            await fs.mkdir(path.join(skillRoot, directory));
+            await fs.writeFile(path.join(skillRoot, directory, "fixture.md"), "Fixture resource\n");
+          }
+        }
       }
     }
     assert.equal(spawnSync(realGit, ["init", "-q"], { cwd: fixture }).status, 0);

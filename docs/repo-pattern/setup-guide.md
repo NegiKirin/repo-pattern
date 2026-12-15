@@ -201,7 +201,7 @@ Project patterns are opt-in and include their own project rules even with `--set
 | `rust-web-service-pattern` | `rust-web-service-pattern/` | `rust-web-service/` |
 | `nextjs-pattern` | `nextjs-pattern/`, `shadcn/` | `nextjs-pattern/`, `shadcn/` |
 
-The Rust skill installs `references/`, `scripts/`, and `template/` alongside `SKILL.md`. When a selected Rust bundle is missing one of these directories, setup replaces it from one upstream commit if the existing destinations still match their recorded fingerprints. Modified or unmanaged destinations are preserved and reported as conflicts.
+The Rust and Next.js skills require `references/`, `scripts/`, and `template/` alongside `SKILL.md`. If a selected bundle is missing one of these directories, setup replaces it from one upstream commit when the existing destinations still match their recorded fingerprints. For this repair, modified or unmanaged destinations are preserved and reported as conflicts.
 
 To upgrade a previously managed Next.js skill, rerun the wizard with `nextjs-pattern` selected, or run `repo-pattern setup --with-skill nextjs-pattern --yes` in the target project. With `--yes`, also pass your usual pipeline and any other optional skills you want to keep. Setup backs up and replaces the managed legacy Next.js directory, even if edited. It preserves other conflicting destinations and reports their paths. On deselection it removes only unchanged managed destinations. Add `--dry-run` to preview the changes.
 

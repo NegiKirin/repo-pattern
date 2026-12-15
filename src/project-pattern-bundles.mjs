@@ -105,13 +105,14 @@ export async function publishPatternBundle(target, bundle, cacheDir, { dryRun, p
   try {
     for (const [index, resource] of writes.entries()) {
       const staged = path.join(stage, String(index));
+      const sourceRoot = resource.include ? cacheDir : path.join(cacheDir, resource.source);
+      const missing = await missingRequiredDirectory(sourceRoot, resource.requiredDirs);
+      if (missing) throw new Error(`Project pattern source requires directory ${missing}: ${resource.destination}`);
       if (resource.include) {
-        const missing = await missingRequiredDirectory(cacheDir, resource.requiredDirs);
-        if (missing) throw new Error(`Project pattern source requires directory ${missing}: ${resource.destination}`);
         for (const entry of [...resource.include, ...(resource.requiredDirs ?? [])]) {
           await copyBundleSource(path.join(cacheDir, entry), path.join(staged, entry));
         }
-      } else await copyBundleSource(path.join(cacheDir, resource.source), staged);
+      } else await copyBundleSource(sourceRoot, staged);
       if (resource.destination.startsWith(".claude/skills/") && !(await statIfPresent(path.join(staged, "SKILL.md")))?.isFile()) {
         throw new Error(`Project pattern source has no root SKILL.md: ${resource.destination}`);
       }
