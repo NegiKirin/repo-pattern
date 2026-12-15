@@ -104,7 +104,11 @@ export const OPTIONAL_SKILLS = [
     license: "MIT",
     installedDirs: ["rust-web-service-pattern"],
     bundle: [
-      { include: ["SKILL.md", "references"], destination: ".claude/skills/rust-web-service-pattern" },
+      {
+        include: ["SKILL.md"],
+        requiredDirs: ["references", "scripts", "template"],
+        destination: ".claude/skills/rust-web-service-pattern"
+      },
       { source: "rules/rust-web-service", destination: ".claude/rules/rust-web-service" }
     ]
   },
