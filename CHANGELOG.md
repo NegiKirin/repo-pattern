@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.9] - 2026-12-15
+
+### Fixed
+
+- Install the optional Herdr skill from its new upstream directory, `skills/herdr/`, while keeping the installed path `.claude/skills/herdr/SKILL.md` unchanged. ([#165](https://github.com/NegiKirin/repo-pattern/pull/165))
+
 ## [1.3.8] - 2026-12-15
 
 ### Changed
