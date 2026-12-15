@@ -71,8 +71,9 @@ export async function runHerdrChecks() {
     console.log = () => {};
     const target = path.join(root, "selected project");
     const cache = path.join(target, ".repo-pattern", "cache", "skills", "herdr");
-    await fs.mkdir(cache, { recursive: true });
-    await fs.writeFile(path.join(cache, "SKILL.md"), "fixture skill\n");
+    const upstreamSkill = path.join(cache, "skills", "herdr");
+    await fs.mkdir(upstreamSkill, { recursive: true });
+    await fs.writeFile(path.join(upstreamSkill, "SKILL.md"), "fixture skill\n");
     const git = (args) => {
       const result = spawnSync("git", args, { cwd: cache, encoding: "utf8" });
       assert.equal(result.status, 0, result.stderr);

@@ -126,7 +126,7 @@ export const OPTIONAL_SKILLS = [
     branch: "master",
     license: "AGPL-3.0-or-later",
     installedDirs: ["herdr"],
-    includePaths: ["SKILL.md"],
+    sourceSubdir: "skills/herdr",
     destName: "herdr",
     partialClone: true
   }

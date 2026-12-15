@@ -595,6 +595,6 @@ try {
   await fs.rm(dryRunRootCopyTarget, { recursive: true, force: true });
 }
 const herdrSkill = OPTIONAL_SKILLS.find((skill) => skill.value === "herdr");
-assert.deepEqual(herdrSkill.includePaths, ["SKILL.md"]);
+assert.equal(herdrSkill.sourceSubdir, "skills/herdr");
 assert.equal(herdrSkill.destName, "herdr");
 }
