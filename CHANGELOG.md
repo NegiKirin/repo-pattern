@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.8] - 2026-12-15
+
+### Changed
+
+- Fetch the latest commit from the configured upstream branch for the six directly downloaded optional skills, only when installing or replacing them. Record the installed SHA and keep existing installations without fetching on ordinary setup reruns. Marketplace plugins and the vendored Herdr hook are unchanged. ([#163](https://github.com/NegiKirin/repo-pattern/pull/163))
+
 ## [1.3.7] - 2026-12-15
 
 ### Changed
