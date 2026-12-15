@@ -192,6 +192,8 @@ node bin/repo-pattern.mjs setup --target /path/to/project \
   --with-skills taste,nextjs-pattern,herdr --yes
 ```
 
+Locally copied optional skills fetch the latest commit only on a fresh install or replacement. Rust, Next.js, FastAPI, and `document-specialist` use upstream `main`; `huashu-design` and the Herdr skill use `master`. Setup records the installed commit in project metadata and does not contact upstream for retained installations. Repairing an incomplete project pattern replaces the bundle from one commit; setup reports conflicts rather than overwriting modified or unmanaged destinations. Marketplace plugins and the bundled Herdr hook are unaffected.
+
 Project patterns are opt-in and include their own project rules even with `--setup-pipeline none`:
 
 | Selection | Under `.claude/skills/` | Under `.claude/rules/` |

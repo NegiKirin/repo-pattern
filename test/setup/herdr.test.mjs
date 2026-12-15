@@ -61,7 +61,7 @@ export async function runHerdrChecks() {
   const oldHome = process.env.HOME;
   const oldLog = console.log;
   const skill = OPTIONAL_SKILLS.find((entry) => entry.value === "herdr");
-  const oldRevision = skill.revision;
+  const oldSource = skill.source;
   try {
     const home = path.join(root, "home");
     await fs.mkdir(path.join(home, ".claude"), { recursive: true });
@@ -78,17 +78,28 @@ export async function runHerdrChecks() {
       assert.equal(result.status, 0, result.stderr);
       return result.stdout.trim();
     };
-    git(["init"]);
+    git(["init", "-b", "master"]);
     git(["add", "."]);
     git(["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-m", "fixture"]);
-    skill.revision = git(["rev-parse", "HEAD"]);
+    skill.source = cache;
     git(["remote", "add", "origin", cache]);
     await fs.mkdir(path.join(target, ".claude"));
     await fs.writeFile(path.join(target, ".claude", "settings.json"), JSON.stringify({ custom: true }));
     await provisionProject({ sourceRoot: repoRoot, target, setupPipeline: "none", optionalSkills: ["herdr"], mcpServers: [] });
     const script = path.join(target, ".claude", "hooks", "herdr-agent-state.sh");
     assert.equal(await fs.readFile(script, "utf8"), await fs.readFile(path.join(repoRoot, "src", "vendor", "herdr", "herdr-agent-state.sh"), "utf8"));
-    await fs.access(path.join(target, ".claude", "skills", "herdr", "SKILL.md"));
+    const installedSkill = path.join(target, ".claude", "skills", "herdr", "SKILL.md");
+    await fs.access(installedSkill);
+    const lockFile = path.join(target, ".repo-pattern", ".repo-pattern.lock.json");
+    const installedRevision = async () => JSON.parse(await fs.readFile(lockFile, "utf8")).optionalSkills.appliedSkills.find(({ name }) => name === "herdr").revision;
+    const revision = await installedRevision();
+    assert.match(revision, /^[0-9a-f]{40}$/);
+    await fs.writeFile(installedSkill, "local skill edit\n");
+    // The fixture upstream was the disposable cache; it is unavailable on rerun.
+    await assert.rejects(fs.access(cache), { code: "ENOENT" });
+    await provisionProject({ sourceRoot: repoRoot, target, setupPipeline: "none", optionalSkills: ["herdr"], mcpServers: [] });
+    assert.equal(await installedRevision(), revision);
+    assert.equal(await fs.readFile(installedSkill, "utf8"), "local skill edit\n");
     const settingsFile = path.join(target, ".claude", "settings.json");
     const settings = JSON.parse(await fs.readFile(settingsFile, "utf8"));
     assert.equal(settings.custom, true);
@@ -166,7 +177,7 @@ export async function runHerdrChecks() {
       await new Promise((resolve) => server.close(resolve));
     }
   } finally {
-    skill.revision = oldRevision;
+    skill.source = oldSource;
     if (oldHome === undefined) delete process.env.HOME; else process.env.HOME = oldHome;
     console.log = oldLog;
     await fs.rm(root, { recursive: true, force: true });

@@ -22,6 +22,11 @@ export function isLegacyNextSkill(entry, skill) {
     entry.installedDirs.length === 1 && entry.installedDirs[0] === "nextjs-pattern";
 }
 
+export function matchesSkillRevision(skill, entry) {
+  return entry?.name === skill.value && entry.source === skill.source &&
+    (skill.branch ? typeof entry.revision === "string" && /^[0-9a-f]{40}$/.test(entry.revision) : entry.revision === skill.revision);
+}
+
 async function fingerprint(root) {
   const hash = createHash("sha256");
   async function visit(relative) {
@@ -57,7 +62,7 @@ export async function planPatternBundles({ target, definitions, selected, previo
     const wanted = selected.includes(skill.value);
     const previous = previousSkills.find((entry) => entry?.name === skill.value);
     if (!wanted && !previous) continue;
-    const locked = lockedSkills.find((entry) => entry?.name === skill.value && entry.source === skill.source && entry.revision === skill.revision);
+    const locked = lockedSkills.find((entry) => matchesSkillRevision(skill, entry) && previous?.revision === entry.revision);
     const actions = [];
     for (const resource of skill.bundle) {
       const { destination } = resource;
@@ -68,14 +73,16 @@ export async function planPatternBundles({ target, definitions, selected, previo
       }
       const legacy = destination === LEGACY_NEXT_DESTINATION && isLegacyNextSkill(previous, skill);
       const recorded = locked?.fingerprints?.[destination];
-      const matches = previous?.source === skill.source && previous?.revision === skill.revision &&
+      const matches = matchesSkillRevision(skill, previous) &&
         typeof recorded === "string" && stat.isDirectory() && recorded === await fingerprint(path.join(target, destination));
       if (wanted && !matches && !(legacy && stat.isDirectory())) {
         throw new Error(`Project pattern conflict: ${destination} is modified or unmanaged; preserved ${skill.value} destinations`);
       }
       actions.push({ ...resource, action: wanted ? (legacy ? "replace" : "retain") : (matches ? "remove" : "preserve"), digest: matches ? recorded : null });
     }
-    if (wanted || actions.length) plan.push({ skill, wanted, actions });
+    const replacing = wanted && actions.some(({ action }) => action === "install" || action === "replace");
+    const plannedActions = replacing ? actions.map((entry) => entry.action === "retain" ? { ...entry, action: "replace" } : entry) : actions;
+    if (wanted || actions.length) plan.push({ skill, wanted, actions: plannedActions, revision: locked?.revision });
   }
   return plan;
 }
@@ -104,6 +111,10 @@ export async function publishPatternBundle(target, bundle, cacheDir, { dryRun, p
       const existing = await inspectDestination(target, destination);
       if (existing && (action !== "replace" || !existing.isDirectory())) {
         throw new Error(`Project pattern conflict: ${destination} changed before publication`);
+      }
+      const digest = writes[index].digest;
+      if (existing && digest && await fingerprint(fullPath) !== digest) {
+        throw new Error(`Project pattern conflict: ${destination} changed before replacement`);
       }
       if (existing) await fs.rm(fullPath, { recursive: true });
       await fs.mkdir(path.dirname(fullPath), { recursive: true });

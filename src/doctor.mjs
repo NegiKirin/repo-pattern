@@ -10,6 +10,7 @@ import { isValidEccAgentProvenance, verifyAgentInventory } from "./ecc/rules.mjs
 import { claudeVersionSupportsUserScope } from "./setup/bypass-permissions.mjs";
 import { printDoctor } from "./ui/reports.mjs";
 import { OPTIONAL_SKILLS } from "./skills.mjs";
+import { matchesSkillRevision } from "./project-pattern-bundles.mjs";
 
 const execFileAsync = promisify(execFile);
 
@@ -190,7 +191,7 @@ async function collectDoctorReport(target, verbose) {
   workspaceCheck(repoPattern.runtime?.localSkills === false || managedSkills, ".repo-pattern/.repo-pattern.json runtime.localSkills=false unless optional skills are managed", "metadata.local-skills", REPAIRS.metadata, "Repo-pattern metadata is missing or does not describe a supported setup.");
   if (managedSkills) workspaceCheck(audit.hasClaudeSkillsDir, ".claude/skills exists for managed optional skills", "workspace.skills-managed");
   for (const skill of OPTIONAL_SKILLS.filter((entry) => entry.bundle)) {
-    if (!Array.isArray(repoPattern.optionalSkills) || !repoPattern.optionalSkills.some((entry) => entry?.name === skill.value && entry.source === skill.source && entry.revision === skill.revision)) continue;
+    if (!Array.isArray(repoPattern.optionalSkills) || !repoPattern.optionalSkills.some((entry) => matchesSkillRevision(skill, entry))) continue;
     for (const { destination } of skill.bundle) {
       const installed = await fs.lstat(path.join(target, destination)).catch((error) => {
         if (error.code === "ENOENT" || error.code === "ENOTDIR") return null;

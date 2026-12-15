@@ -4,6 +4,7 @@ import { exists, isTracked, readJson, readRepoConfig, readRepoLock } from "./sha
 import { verifyAgentInventory } from "./ecc/ecc-agent-manifest.mjs";
 import { validateProjectGstack } from "./gstack/gstack.mjs";
 import { expectedOptionalSkillDirs, OPTIONAL_SKILLS } from "./skills.mjs";
+import { matchesSkillRevision } from "./project-pattern-bundles.mjs";
 import { GITNEXUS_HOOK_FILES } from "./setup/gitnexus-assets.mjs";
 import { COMMENT_REVIEW_RULE, inspectCommentReview } from "./setup/comment-review.mjs";
 
@@ -125,7 +126,7 @@ export async function auditProject(target, { output = null, silent = false } = {
   const eccRulePackDirs = await listDirNames(eccRulesDir);
   const rulesRoot = path.dirname(eccRulesDir);
   const patternRules = OPTIONAL_SKILLS.flatMap((skill) => {
-    if (!skill.bundle || !lock.optionalSkills?.appliedSkills?.some((entry) => entry.name === skill.value && entry.source === skill.source && entry.revision === skill.revision && entry.fingerprints)) return [];
+    if (!skill.bundle || !lock.optionalSkills?.appliedSkills?.some((entry) => matchesSkillRevision(skill, entry) && entry.fingerprints)) return [];
     return skill.bundle.filter(({ destination }) => destination.startsWith(".claude/rules/")).map(({ destination }) => path.basename(destination));
   });
   const ruleEntries = await fs.readdir(rulesRoot, { withFileTypes: true }).catch((error) => {

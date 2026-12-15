@@ -318,6 +318,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
         dryRun,
         preserveGstack: usesGstack(setupPipeline),
         preservePatternRoots,
+        preserveOptionalSkills: localOptionalSkills.length > 0,
         progress,
         silent: interactiveSetup
       });
@@ -385,7 +386,7 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
       await installHerdrIntegration({ target, dryRun, silent: interactiveSetup });
     }
     if (hasPluginOnlySkills) progress?.completeGroup?.("skills");
-    restoreOnFailure = bundlePlan.length > 0 || hindsightEnabled;
+    restoreOnFailure = bundlePlan.length > 0 || localOptionalSkills.length > 0 || hindsightEnabled;
 
   if (usesGstack(setupPipeline)) gstackStatus = await setupGstack({ target, dryRun, planTuneHooks, progress, silent: interactiveSetup, ...(resolveGstackCheckout ? { resolveCheckout: resolveGstackCheckout } : { expectedCommit: GSTACK_UPSTREAM_COMMIT }) });
   if (gstackStatus?.warnings) setupWarnings.push(...gstackStatus.warnings);
