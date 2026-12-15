@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.10] - 2026-12-15
+
+### Fixed
+
+- Install and validate `references/`, `scripts/`, and `template/` for the Rust and Next.js project-pattern skills. Repair unmodified, managed bundles that lack these directories by replacing the whole bundle from a single upstream commit. Complete bundles are retained without fetching, and locally modified or unmanaged bundles are not overwritten. ([#167](https://github.com/NegiKirin/repo-pattern/pull/167))
+
 ## [1.3.9] - 2026-12-15
 
 ### Fixed
