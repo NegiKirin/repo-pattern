@@ -52,7 +52,12 @@ test("Next.js preserves a conflicting shadcn rule and does not install any desti
 const sourceRoot = fileURLToPath(new URL("../../", import.meta.url));
 const next = "nextjs-pattern";
 const rust = "rust-web-service-pattern";
+const fastapi = "fastapi-pattern";
+const fastapiSkill = ".claude/skills/fastapi-pattern";
+const fastapiRules = ".claude/rules/fastapi-pattern";
+const fastapiRule = "rules/fastapi-pattern/architecture.md";
 const fixtureFiles = {
+  [fastapi]: ["SKILL.md", "references/review.md", "scripts/check.py", "template/README.md", fastapiRule, "docs/research.md"],
   [rust]: ["SKILL.md", "references/architecture.md", "scripts/fixture.md", "template/README.md", "rules/rust-web-service/architecture.md"],
   [next]: ["skills/nextjs-pattern/SKILL.md", "skills/nextjs-pattern/references/architecture.md", "skills/nextjs-pattern/scripts/fixture.md", "skills/nextjs-pattern/template/README.md", "skills/nextjs-pattern/rules/nextjs-pattern/architecture.md", "skills/shadcn/SKILL.md", "skills/shadcn/rules/shadcn/forms.md"]
 };
@@ -124,6 +129,138 @@ async function seedLegacy(target) {
   await fs.writeFile(path.join(target, legacyDir, "SKILL.md"), "edited legacy skill\n");
   await fs.writeFile(path.join(target, legacyDir, "KEEP"), "stale legacy file\n");
 }
+
+async function seedStandaloneFastapi(target) {
+  await setup(target, []);
+  const { bundle, ...definition } = OPTIONAL_SKILLS.find(({ value }) => value === fastapi);
+  await applyOptionalSkills({ target, skills: [fastapi], skillDefinitions: [{ ...definition, destName: fastapi }], silent: true });
+}
+
+async function assertFastapiBundle(target, ruleContents) {
+  for (const file of fixtureFiles[fastapi].filter((file) => !file.startsWith("docs/") && file !== fastapiRule)) {
+    assert.equal(await fs.readFile(path.join(target, fastapiSkill, file), "utf8"), `${file}\n`);
+  }
+  assert.equal(await fs.readFile(path.join(target, fastapiSkill, fastapiRule), "utf8"), ruleContents);
+  assert.equal(await fs.readFile(path.join(target, fastapiRules, "architecture.md"), "utf8"), ruleContents);
+  await assert.rejects(fs.access(path.join(target, fastapiSkill, "docs")), { code: "ENOENT" });
+}
+
+test("FastAPI installs skill resources and both rules copies", async (t) => {
+  const target = await fixtureTarget(t);
+  await setup(target, [fastapi]);
+  await assertFastapiBundle(target, `${fastapiRule}\n`);
+});
+
+test("FastAPI verifies a standalone install at its recorded SHA before migrating to current main", async (t) => {
+  const target = await fixtureTarget(t);
+  const root = path.dirname(target);
+  await seedStandaloneFastapi(target);
+  const upstream = path.join(root, fastapi);
+  fixtureGit(upstream, "checkout", "main");
+  await fs.writeFile(path.join(upstream, fastapiRule), "new rules\n");
+  fixtureGit(upstream, "commit", "-am", "update project rules");
+  const revision = fixtureGit(upstream, "rev-parse", "HEAD");
+  const log = path.join(root, "skill-git.log");
+  const before = await fs.readFile(log, "utf8");
+  await setup(target, [fastapi], { dryRun: true });
+  assert.equal(await fs.readFile(log, "utf8"), before);
+  await fs.access(path.join(target, fastapiSkill, "docs/research.md"));
+  await setup(target, [fastapi]);
+  await assertFastapiBundle(target, "new rules\n");
+  const { optionalSkills: { appliedSkills: [entry] } } = JSON.parse(await fs.readFile(path.join(target, lockPath), "utf8"));
+  assert.equal(entry.revision, revision);
+  assert.deepEqual(Object.keys(entry.fingerprints).sort(), [fastapiRules, fastapiSkill]);
+  const after = await fs.readFile(log, "utf8");
+  await setup(target, [fastapi]);
+  assert.equal(await fs.readFile(log, "utf8"), after);
+});
+
+test("FastAPI preserves legacy destinations on verification and rules conflicts", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedStandaloneFastapi(target);
+  const skillFile = path.join(target, fastapiSkill, "SKILL.md");
+  const ruleDir = path.join(target, fastapiRules);
+  const configBefore = await fs.readFile(path.join(target, configPath), "utf8");
+  const lockBefore = await fs.readFile(path.join(target, lockPath), "utf8");
+  const log = path.join(path.dirname(target), "skill-git.log");
+  const before = await fs.readFile(log, "utf8");
+  await fs.mkdir(ruleDir, { recursive: true });
+  await fs.writeFile(path.join(ruleDir, "local.md"), "local rules");
+  await assert.rejects(setup(target, [fastapi]), /conflict.*\.claude\/rules\/fastapi-pattern/i);
+  assert.equal(await fs.readFile(log, "utf8"), before);
+  assert.equal(await fs.readFile(path.join(ruleDir, "local.md"), "utf8"), "local rules");
+  await fs.rm(ruleDir, { recursive: true });
+  await fs.writeFile(skillFile, "local edit");
+  await assert.rejects(applyOptionalSkills({ target, skills: [fastapi], silent: true }), /conflict.*\.claude\/skills\/fastapi-pattern/i);
+  assert.equal(await fs.readFile(skillFile, "utf8"), "local edit");
+  assert.equal(await fs.readFile(path.join(target, configPath), "utf8"), configBefore);
+  assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), lockBefore);
+  await setup(target, []);
+  assert.equal(await fs.readFile(skillFile, "utf8"), "local edit");
+});
+
+test("FastAPI migration fails closed on tree changes and unavailable recorded revisions", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedStandaloneFastapi(target);
+  const skillDir = path.join(target, fastapiSkill);
+  const skillFile = path.join(skillDir, "SKILL.md");
+  const extra = path.join(skillDir, "extra.md");
+  const conflict = /conflict.*\.claude\/skills\/fastapi-pattern/i;
+  await fs.writeFile(extra, "extra");
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  await fs.unlink(extra);
+  await fs.chmod(skillFile, 0o755);
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  await fs.chmod(skillFile, 0o644);
+  await fs.unlink(skillFile);
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  await fs.symlink("references/review.md", skillFile);
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  assert.equal(await fs.readlink(skillFile), "references/review.md");
+  await fs.unlink(skillFile);
+  await fs.writeFile(skillFile, "SKILL.md\n");
+
+  const [config, lock] = await Promise.all([configPath, lockPath].map(async (file) => JSON.parse(await fs.readFile(path.join(target, file), "utf8"))));
+  lock.optionalSkills.appliedSkills[0].installedDirs = [];
+  await fs.writeFile(path.join(target, lockPath), JSON.stringify(lock));
+  const log = path.join(path.dirname(target), "skill-git.log");
+  const before = await fs.readFile(log, "utf8");
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  assert.equal(await fs.readFile(log, "utf8"), before);
+  lock.optionalSkills.appliedSkills[0].installedDirs = [fastapi];
+  config.optionalSkills[0].revision = lock.optionalSkills.appliedSkills[0].revision = "f".repeat(40);
+  await fs.writeFile(path.join(target, configPath), JSON.stringify(config));
+  await fs.writeFile(path.join(target, lockPath), JSON.stringify(lock));
+  await assert.rejects(setup(target, [fastapi]), conflict);
+  assert.equal(await fs.readFile(skillFile, "utf8"), "SKILL.md\n");
+  await assert.rejects(fs.access(path.join(target, fastapiRules)), { code: "ENOENT" });
+  assert.equal(await fs.readFile(path.join(target, configPath), "utf8"), JSON.stringify(config));
+  assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), JSON.stringify(lock));
+});
+
+test("FastAPI preserves its standalone tree and metadata when staging or publication fails", async (t) => {
+  const target = await fixtureTarget(t);
+  await seedStandaloneFastapi(target);
+  const upstream = path.join(path.dirname(target), fastapi);
+  fixtureGit(upstream, "checkout", "main");
+  fixtureGit(upstream, "rm", "template/README.md");
+  fixtureGit(upstream, "commit", "-m", "remove required template");
+  const configBefore = await fs.readFile(path.join(target, configPath), "utf8");
+  const lockBefore = await fs.readFile(path.join(target, lockPath), "utf8");
+  const assertPreserved = async () => {
+    for (const file of fixtureFiles[fastapi]) {
+      assert.equal(await fs.readFile(path.join(target, fastapiSkill, file), "utf8"), `${file}\n`);
+    }
+    assert.equal(await fs.readFile(path.join(target, configPath), "utf8"), configBefore);
+    assert.equal(await fs.readFile(path.join(target, lockPath), "utf8"), lockBefore);
+    await assert.rejects(fs.access(path.join(target, fastapiRules)), { code: "ENOENT" });
+  };
+  await assert.rejects(setup(target, [fastapi]), /source requires directory template/);
+  await assertPreserved();
+  fixtureGit(upstream, "revert", "--no-edit", "HEAD");
+  await assert.rejects(setup(target, [fastapi], { testHooks: { onBundleWrite() { throw new Error("stop after write"); } } }), /stop after write/);
+  await assertPreserved();
+});
 
 const rustDir = ".claude/skills/rust-web-service-pattern";
 const rustDestinations = [`${rustDir}/SKILL.md`, `${rustDir}/references/architecture.md`, `${rustDir}/scripts/fixture.md`, `${rustDir}/template/README.md`, ".claude/rules/rust-web-service/architecture.md"];

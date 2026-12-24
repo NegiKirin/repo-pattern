@@ -254,8 +254,9 @@ export async function provisionProject({ sourceRoot, target, setupPipeline = "ec
   if (!interactiveSetup) presentation.audit?.(audit);
 
   const previousRepoConfig = audit.repoPattern || {};
-  const bundlePlan = await planPatternBundles({ target, definitions: OPTIONAL_SKILLS, selected: optionalSkills, previousSkills: previousRepoConfig.optionalSkills || [], lockedSkills: audit.lock?.optionalSkills?.appliedSkills || [] });
-  const bundlePreview = bundlePlan.flatMap(({ actions }) => actions.map(({ action, destination }) => `${action} ${destination}`));
+  const bundlePlan = await planPatternBundles({ target, definitions: OPTIONAL_SKILLS, selected: optionalSkills, previousSkills: previousRepoConfig.optionalSkills || [], lockedSkills: audit.lock?.optionalSkills?.appliedSkills || [], dryRun });
+  const bundlePreview = bundlePlan.flatMap(({ actions }) => actions.map(({ action, destination, legacyRevision }) =>
+    `${action} ${destination}${dryRun && legacyRevision ? " (if legacy verification succeeds)" : ""}`));
   const preservePatternRoots = bundlePlan.length > 0;
 
   if (audit.state === "LEGACY_VENDOR" && !migrate) {

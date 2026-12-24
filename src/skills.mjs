@@ -119,12 +119,19 @@ export const OPTIONAL_SKILLS = [
   {
     value: "fastapi-pattern",
     label: "fastapi-pattern",
-    description: "FastAPI project pattern skill (MIT)",
+    description: "FastAPI skill and project rules (MIT)",
     source: "https://github.com/NegiKirin/fastapi-pattern.git",
     branch: "main",
     license: "MIT",
     installedDirs: ["fastapi-pattern"],
-    destName: "fastapi-pattern"
+    bundle: [
+      {
+        include: ["SKILL.md"],
+        requiredDirs: ["references", "scripts", "template", "rules/fastapi-pattern"],
+        destination: ".claude/skills/fastapi-pattern"
+      },
+      { source: "rules/fastapi-pattern", destination: ".claude/rules/fastapi-pattern" }
+    ]
   },
   {
     value: "herdr",
@@ -410,7 +417,7 @@ export async function applyOptionalSkills({
   const destRoot = path.join(target, ".claude", "skills");
   const lock = await readRepoLock(target, {});
   const lockedSkills = lock.optionalSkills?.appliedSkills || [];
-  const patterns = bundlePlan ?? await planPatternBundles({ target, definitions: skillDefinitions, selected: desired.map(({ value }) => value), previousSkills, lockedSkills });
+  const patterns = bundlePlan ?? await planPatternBundles({ target, definitions: skillDefinitions, selected: desired.map(({ value }) => value), previousSkills, lockedSkills, dryRun });
   if (shouldSyncLocalSkills) {
     await assertCopyDestinationIsNotSymlink(destRoot);
     await assertCopyDestinationIsNotSymlink(path.join(target, ".repo-pattern", "cache"));
@@ -418,7 +425,9 @@ export async function applyOptionalSkills({
   const standalone = shouldSyncLocalSkills ? await planStandaloneSkills(target, skillDefinitions, desired, previousSkills, lockedSkills) : [];
   if (dryRun && !silent && !bundlePlan) {
     for (const { actions } of patterns) {
-      for (const { action, destination } of actions) output?.log?.(`[dry-run] ${action === "install" ? "copy project pattern to" : action} ${destination}`);
+      for (const { action, destination, legacyRevision } of actions) {
+        output?.log?.(`[dry-run] ${action === "install" ? "copy project pattern to" : action} ${destination}${legacyRevision ? " (if legacy verification succeeds)" : ""}`);
+      }
     }
   }
   if (!reconcile) await writePluginSkillSettings({ target, skills: pluginSkills, dryRun, silent });

@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { copyRecursiveWithProgress } from "./shared/fs-utils.mjs";
+import { runGitWithProgress } from "./shared/git-progress.mjs";
 
 const LEGACY_NEXT_REVISION = "d5b1ac4ea33f6054841ed9d8005ac587ab2a9a5d";
 const LEGACY_NEXT_DESTINATION = ".claude/skills/nextjs-pattern";
@@ -34,7 +35,7 @@ export function matchesSkillRevision(skill, entry) {
     (skill.branch ? typeof entry.revision === "string" && /^[0-9a-f]{40}$/.test(entry.revision) : entry.revision === skill.revision);
 }
 
-async function fingerprint(root) {
+async function fingerprint(root, { excludeGit = false } = {}) {
   const hash = createHash("sha256");
   async function visit(relative) {
     const file = path.join(root, relative);
@@ -42,6 +43,7 @@ async function fingerprint(root) {
     if (stat.isDirectory()) {
       hash.update(JSON.stringify([relative, "directory"]));
       for (const child of (await fs.readdir(file)).sort()) {
+        if (excludeGit && !relative && child === ".git") continue;
         if (!await visit(relative ? `${relative}/${child}` : child)) return false;
       }
     } else if (stat.isFile()) {
@@ -63,7 +65,35 @@ async function inspectDestination(target, destination) {
   return statIfPresent(path.join(target, destination));
 }
 
-export async function planPatternBundles({ target, definitions, selected, previousSkills, lockedSkills }) {
+function isLegacyFastapiSkill(skill, previous, locked, destination) {
+  return skill.value === "fastapi-pattern" && destination === ".claude/skills/fastapi-pattern" &&
+    matchesSkillRevision(skill, previous) && locked && !Object.hasOwn(locked, "fingerprints") &&
+    [previous, locked].every(({ installedDirs }) =>
+      Array.isArray(installedDirs) && installedDirs.length === 1 && installedDirs[0] === skill.value);
+}
+
+async function verifyLegacyFastapi(target, skill, { destination, legacyRevision }) {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-fastapi-legacy-"));
+  try {
+    const checkout = path.join(temp, "checkout");
+    await runGitWithProgress(["clone", "--no-checkout", "--", skill.source, checkout], { cwd: temp });
+    await runGitWithProgress(["-c", `core.hooksPath=${temp}`, "checkout", "--quiet", "--detach", "--no-recurse-submodules", legacyRevision], { cwd: checkout });
+    const { stdout } = await runGitWithProgress(["rev-parse", "HEAD"], { cwd: checkout });
+    if (stdout.trim() !== legacyRevision) throw new Error("checkout revision mismatch");
+    const expected = await fingerprint(checkout, { excludeGit: true });
+    if (!expected || !(await inspectDestination(target, destination))?.isDirectory() ||
+      expected !== await fingerprint(path.join(target, destination))) {
+      throw new Error("installed tree differs from the recorded revision");
+    }
+    return expected;
+  } catch (error) {
+    throw new Error(`Project pattern conflict: ${destination} could not be verified at ${legacyRevision}; preserved ${skill.value} destinations`, { cause: error });
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
+}
+
+export async function planPatternBundles({ target, definitions, selected, previousSkills, lockedSkills, dryRun = false }) {
   const plan = [];
   for (const skill of definitions.filter((entry) => entry.bundle)) {
     const wanted = selected.includes(skill.value);
@@ -82,6 +112,10 @@ export async function planPatternBundles({ target, definitions, selected, previo
       const recorded = locked?.fingerprints?.[destination];
       const matches = matchesSkillRevision(skill, previous) &&
         typeof recorded === "string" && stat.isDirectory() && recorded === await fingerprint(path.join(target, destination));
+      if (wanted && stat.isDirectory() && isLegacyFastapiSkill(skill, previous, locked, destination)) {
+        actions.push({ ...resource, action: "replace", legacyRevision: locked.revision });
+        continue;
+      }
       if (wanted && !matches && !(legacy && stat.isDirectory())) {
         throw new Error(`Project pattern conflict: ${destination} is modified or unmanaged; preserved ${skill.value} destinations`);
       }
@@ -92,7 +126,13 @@ export async function planPatternBundles({ target, definitions, selected, previo
     const plannedActions = replacing ? actions.map((entry) => entry.action === "retain" ? { ...entry, action: "replace" } : entry) : actions;
     if (wanted || actions.length) plan.push({ skill, wanted, actions: plannedActions, revision: locked?.revision });
   }
-  return plan;
+  if (dryRun) return plan;
+  return Promise.all(plan.map(async (bundle) => ({
+    ...bundle,
+    actions: await Promise.all(bundle.actions.map(async (action) => action.legacyRevision
+      ? { ...action, digest: await verifyLegacyFastapi(target, bundle.skill, action) }
+      : action))
+  })));
 }
 
 export async function publishPatternBundle(target, bundle, cacheDir, { dryRun, progress, testHook } = {}) {
