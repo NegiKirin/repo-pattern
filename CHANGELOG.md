@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.11] - 2026-12-25
+
+### Changed
+
+- Install `fastapi-pattern` as a bundle: the skill resources and project rules come from one upstream commit, with a copy of the rules inside the skill to preserve relative links. Setup migrates standalone installs only when their contents match the recorded commit and the project rules destination does not conflict. Complete bundles are retained without fetching. ([#169](https://github.com/NegiKirin/repo-pattern/pull/169))
+
 ## [1.3.10] - 2026-12-15
 
 ### Fixed
