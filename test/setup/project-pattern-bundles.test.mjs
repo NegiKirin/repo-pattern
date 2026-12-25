@@ -502,7 +502,7 @@ test("wizard submission installs the selected Next.js bundle", async (t) => {
   Object.defineProperty(process.stdout, "isTTY", { value: true, configurable: true });
   const wizard = (expected) => setupProject({ sourceRoot, target, checkClaude: async () => "2.1.0", output: {}, progressAdapter: { create: () => null }, interactionRunner: async (initial) => {
     assert.deepEqual(initial.optionalSkills, expected);
-    return { state: { ...initial, optionalSkills: [next] }, controller: { close() {}, renderProgress() {} } };
+    return { state: { ...initial, mcpServers: [], optionalSkills: [next] }, controller: { close() {}, renderProgress() {} } };
   } });
   await wizard([]);
   for (const file of nextDestinations) await fs.access(path.join(target, file));
