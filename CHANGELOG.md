@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.3.12] - 2026-12-25
+
+### Fixed
+
+- Install both Hindsight companion skills from the same commit using one temporary shallow clone of upstream `main`, instead of two raw HTTP downloads. Setup validates both files before installation, preserves conflicting local skills, and rolls back if the clone fails. The Hindsight runtime and MCP configuration are unchanged. ([#171](https://github.com/NegiKirin/repo-pattern/pull/171))
+
 ## [1.3.11] - 2026-12-25
 
 ### Changed
