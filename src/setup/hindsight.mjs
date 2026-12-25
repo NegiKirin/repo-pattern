@@ -212,7 +212,7 @@ async function rollback(changes) {
   return failed;
 }
 
-export async function configureHindsight({ target, home = os.homedir(), install = installRuntime, fetchSkill = fetch } = {}) {
+export async function configureHindsight({ target, home = os.homedir(), install = installRuntime, runGit } = {}) {
   const dist = path.join(home, RUNTIME, "dist");
   const specs = [
     [".hindsight/coding-agent.json", (config) => ({ ...config, ...PRESET })],
@@ -256,7 +256,7 @@ export async function configureHindsight({ target, home = os.homedir(), install 
       writes.push(entry);
     }
     stage = "install project companion skills";
-    await installProjectSkills(target, fetchSkill);
+    await installProjectSkills(target, runGit);
     stage = "remove installer-owned user skills";
     await removeInstallerUserSkills(await installerUserSkills(home, path.dirname(dist)));
   } catch (error) {

@@ -1,11 +1,20 @@
+import { execFile } from "node:child_process";
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 
 const NAMES = ["hindsight-coding-agent", "hindsight-coding-agent-setup"];
-const SOURCE = "https://raw.githubusercontent.com/hindsightai/hindsight/main/hindsight-integrations/coding-agents/skill";
+const UPSTREAM = "https://github.com/hindsightai/hindsight.git";
+const SKILL_SOURCE = "hindsight-integrations/coding-agents/skill";
 const MAX_BYTES = 256 * 1024;
-const DOWNLOAD_TIMEOUT_MS = 15_000;
+const CLONE_TIMEOUT_MS = 60_000;
+const READ_TIMEOUT_MS = 15_000;
+const exec = promisify(execFile);
+const execGit = (args, options) => exec("git", args, {
+  ...options, env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, windowsHide: true
+});
 
 async function directoryExists(dir) {
   try {
@@ -51,30 +60,53 @@ export async function installerUserSkills(home, runtime) {
   return owned.filter(Boolean);
 }
 
-async function downloadSkill(fetchSkill, name) {
-  const response = await fetchSkill(`${SOURCE}/${name}/SKILL.md`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
-  });
-  if (!response.ok || !response.body) throw new Error(`Hindsight: could not download '${name}' (HTTP ${response.status}).`);
-  let size = 0;
-  const chunks = [];
-  for await (const chunk of response.body) {
-    size += chunk.byteLength;
-    if (size > MAX_BYTES) throw new Error(`Hindsight: upstream skill '${name}' exceeds the size limit.`);
-    chunks.push(chunk);
+async function readUpstreamSkill(git, name) {
+  const invalid = () => new Error(`Hindsight: invalid upstream skill '${name}'.`);
+  const file = `${SKILL_SOURCE}/${name}/SKILL.md`;
+  let content;
+  try {
+    const { stdout: entry } = await git(["ls-tree", "HEAD", "--", file]);
+    const blob = /^100(?:644|755) blob ([a-f0-9]+)\t/.exec(entry.toString("utf8"))?.[1];
+    if (!blob) throw invalid();
+    ({ stdout: content } = await git(["cat-file", "blob", blob]));
+  } catch (error) {
+    if (error.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
+      throw new Error(`Hindsight: upstream skill '${name}' exceeds the size limit.`);
+    }
+    throw invalid();
   }
-  const content = Buffer.concat(chunks);
   const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content.toString("utf8"));
   const names = frontmatter?.[1].match(/^name:.*$/gm);
   if (names?.length !== 1 || names[0].slice(5).trim() !== name) throw new Error(`Hindsight: invalid upstream skill '${name}'.`);
   return content;
 }
 
-export async function installProjectSkills(target, fetchSkill) {
+async function cloneProjectSkills(runGit) {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), "repo-pattern-hindsight-skills-"));
+  const checkout = path.join(temp, "upstream");
+  try {
+    try {
+      await runGit(["clone", "--depth=1", "--branch=main", "--no-checkout", "--", UPSTREAM, checkout], {
+        cwd: temp, timeout: CLONE_TIMEOUT_MS
+      });
+    } catch {
+      throw new Error("Hindsight: could not clone upstream main; check Git and GitHub connectivity.");
+    }
+    const git = (args) => runGit(args, { cwd: checkout, timeout: READ_TIMEOUT_MS, maxBuffer: MAX_BYTES, encoding: "buffer" });
+    const contents = [];
+    for (const name of NAMES) contents.push(await readUpstreamSkill(git, name));
+    return contents;
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true, maxRetries: 2 }).catch((error) => {
+      process.emitWarning(`Hindsight: temporary skill clone could not be removed (${error.code}); check ${temp}.`);
+    });
+  }
+}
+
+export async function installProjectSkills(target, runGit = execGit) {
   const claude = path.join(target, ".claude");
   const skills = path.join(claude, "skills");
-  const contents = await Promise.all(NAMES.map((name) => downloadSkill(fetchSkill, name)));
+  const contents = await cloneProjectSkills(runGit);
   try {
     await directoryExists(claude);
     await directoryExists(skills);
